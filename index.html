@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Security Revision</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<style>
+.topic-card .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+.topic-card .done { color: var(--good); font-weight: 600; font-size: .8rem; }
+#home-stats { min-height: 76px; }
+</style>
+</head>
+<body data-page="home">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>50.020 Network Security</h1>
+<p class="lead">SUTD 2026 · interactive revision site: topic notes with labs, a randomised question bank, spaced-repetition flashcards, and a 4-page A4 exam cheat sheet.</p>
+<div class="callout"><span class="label">Final exam</span><b>Closed book, on paper, 30%</b> of the grade; two A4 cheat sheets allowed. <b>MCQs</b> cover the lectures <i>and</i> the guest lectures; <b>short-answer</b> questions cover the lectures only. The <a href="quiz.html?hw=1">sample questions</a> show the style.</div>
+
+<h2>Progress</h2>
+<div class="stat-grid" id="home-stats"></div>
+<div class="progress-bar" style="margin-top:12px"><div id="home-bar"></div></div>
+
+<h2>Topics</h2>
+<div class="cards" id="topic-cards"></div>
+
+<h2>Practise</h2>
+<div class="cards">
+  <a class="card" href="quiz.html"><h3>Question bank</h3><div class="sub">Numeric questions with fresh numbers each time (birthday bound, RSA, DH, SYN cookies, Kaminsky odds, WEP IVs…), MCQs in the exam style, and open questions with model answers. Weakest-first ordering.</div></a>
+  <a class="card" href="flashcards.html"><h3>Flashcards</h3><div class="sub">Cards for every lecture and guest lecture in Leitner boxes. Keyboard driven (Space, 1–4).</div></a>
+  <a class="card" href="cheatsheet.html"><h3>Summary sheet</h3><div class="sub">Attack → root cause → defence table, where encryption sits, numbers to remember, the "why" one-liners, a glossary, and the PDF exam sheet.</div></a>
+  <a class="card" href="quiz.html?hw=1"><h3>Sample-question warm-up</h3><div class="sub">Questions in the style of the official sample paper: class B bits, confidentiality properties, spoofing-based DoS, SYN cookies, DNS poisoning and Kaminsky, reflected vs stored XSS.</div></a>
+</div>
+
+<h2>How to revise</h2>
+<div class="callout tip"><span class="label">Suggested order</span>The lectures build on each other: crypto (L1–2) → layers and ARP (L3) → sniffing/spoofing (L4) → TCP/IP attacks (L5–6) → DNS (L7–8) → web (L9–10) → PKI/TLS (L11–12) → firewalls (L13) → BGP (L14) → VPN (L15) → Tor (L16) → blockchain (L17) → wireless (L18). Do the guest lectures last; they're MCQ-only.</div>
+<ul>
+<li>For each topic: read the page, play with the labs, then answer the topic's questions (button at the top) until you get most right, and finish with its flashcards.</li>
+<li>For short answers, practise the <b>attack → what the attacker needs → root cause → defence</b> chain; the <a href="cheatsheet.html">summary sheet</a> lists it for every attack.</li>
+<li>The day before: a mixed set of questions without notes, then all due flashcards.</li>
+</ul>
+
+<h2>How to use this site</h2>
+<ul>
+<li>Each topic page has notes from the slides, <b>interactive labs</b> (change the inputs and watch the output) and links to practise that topic.</li>
+<li>Purple <span class="badge-extra">Extra</span> marks background <b>beyond the lecture slides</b>: useful context that may not be examined.</li>
+<li>A few slides are images only (some XSS, iptables and DNSSEC diagrams); the notes there follow the standard SEED-lab material. Check them against your own notes.</li>
+<li>Progress, flashcard boxes and quiz stats live in your browser's localStorage. Clearing site data resets them.</li>
+</ul>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script>
+(function () {
+  const { $, h, store, PAGES, TOPIC_IDS } = CIOT;
+  const prog = store.get('progress', {});
+  const qstats = store.get('qstats', {});
+  const cards = store.get('cards', {});
+  const done = TOPIC_IDS.filter(id => prog[id]).length;
+  const qn = Object.values(qstats).reduce((a, s) => a + s.n, 0), qok = Object.values(qstats).reduce((a, s) => a + s.ok, 0);
+  const mastered = Object.values(cards).filter(c => c.box >= 4).length;
+  $('#home-stats').innerHTML = `<div class="stat"><div class="n">${done}/${TOPIC_IDS.length}</div><div class="l">topics marked revised</div></div>
+    <div class="stat"><div class="n">${qn}</div><div class="l">questions answered</div></div>
+    <div class="stat"><div class="n">${qn ? Math.round(100 * qok / qn) + '%' : '—'}</div><div class="l">question accuracy</div></div>
+    <div class="stat"><div class="n">${Object.keys(cards).length}</div><div class="l">flashcards seen</div></div>
+    <div class="stat"><div class="n">${mastered}</div><div class="l">cards in box 4–5</div></div>`;
+  $('#home-bar').style.width = (100 * done / TOPIC_IDS.length) + '%';
+
+  const blurb = {
+    crypto: 'Security mindset, stream/block ciphers, modes, MAC, DH, RSA, hashes; XOR, ECB, DH-MITM, RSA labs',
+    layers: 'OSI/TCP-IP, encapsulation, MAC addresses, ARP and ARP poisoning simulator',
+    sniffing: 'Promiscuous mode, BPF/pcap filters, raw sockets, sniff-then-spoof',
+    tcpip: 'IP classes, ICMP, Smurf/amplification, SYN flood and cookies, RST, hijacking, Qian inference',
+    dns: 'Resolution, caching, local and remote poisoning, Kaminsky, DNSSEC, DoT/DoH',
+    web: 'Same-origin policy, CORS, CSRF and its defences, reflected/stored XSS, Samy worm, CSP',
+    pki: 'Certificates, CAs, chains, revocation, CT, TLS handshake, SSL stripping, HSTS',
+    firewall: 'Packet filters, stateful, proxies, Netfilter hooks, iptables rule tester, SSH tunnels',
+    routing: 'ASes, BGP export and selection, prefix hijacks, RPKI, BGPsec, SCION',
+    vpn: 'TUN/TAP VPNs, IPsec AH/ESP transport/tunnel, censorship and circumvention',
+    anon: 'Chaum mixes, onion routing, Tor circuits, hidden services, correlation and intersection attacks',
+    blockchain: 'Partitioning, Eclipse, BGP hijacking of Bitcoin, Erebus shadow IPs',
+    wireless: 'WEP (IV, RC4, linear CRC), WPA/WPA2/KRACK/WPA3, Bluetooth KNOB',
+    guest: '5G (SUCI, GTP, 5 challenges), honeypots, CPS invariants and AICrit (MCQ only)',
+    extras: 'Port scans, ingress filtering, cookie flags, TLS 1.3, KRACK handshake, DNSSEC records',
+  };
+  const box = $('#topic-cards');
+  PAGES.filter(p => p.lectures).forEach(p => {
+    box.append(h('a', { class: 'card topic-card', href: p.file },
+      h('h3', null, p.title, p.id === 'extras' ? h('span', { class: 'badge-extra', style: 'margin-left:6px' }, 'Extra') : null),
+      h('div', { class: 'sub' }, blurb[p.id] || ''),
+      h('div', { class: 'row' }, h('span', { class: 'chip' }, p.lectures), prog[p.id] ? h('span', { class: 'done' }, '✓ revised') : h('span', { class: 'small muted' }, 'not yet'))));
+  });
+})();
+</script>
+</body>
+</html>

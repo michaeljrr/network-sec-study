@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PKI, TLS &amp; HTTPS · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="pki">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>PKI, TLS &amp; HTTPS</h1>
+<p class="lead">L11 Public Key Infrastructure · L12 TLS and HTTPS</p>
+<div class="meta-row" data-progress></div>
+<div data-practice="pki"></div>
+
+<h2>Why we need PKI</h2>
+<ul>
+<li>Public-key crypto assumes you have the <b>right</b> public key. If Eve swaps Bob's key for hers, she reads Alice's messages and forges "Bob's" signatures (man in the middle).</li>
+<li><b>Certificate</b>: cert<sub>C→A</sub> = {Alice, K<sub>A</sub>} signed with Charlie's private key K<sub>C</sub><sup>−1</sup>. Bob accepts K<sub>A</sub> as Alice's if he knows Charlie's public key K<sub>C</sub> and trusts Charlie. Charlie is a <b>CA</b> (Certificate Authority).</li>
+<li>A certificate holds the subject's identity and public key, a validity window, the issuer, serial number, algorithms, and the CA's signature.</li>
+</ul>
+
+<h2>Trust models &amp; certificate types</h2>
+<ul>
+<li><b>Single CA</b> (an organisation or government): its key is pre-installed everywhere. Simple, but a single point of failure and it doesn't scale to the world.</li>
+<li><b>Multiple CAs</b> (the web today): browsers and OSes ship lists of trusted roots (macOS/iOS 170+ roots; Internet Explorer trusted 337 roots and 1,510 intermediate CAs).</li>
+<li><b>Hierarchy</b>: Root CA → intermediate CA → end entity, e.g. Equifax → GeoTrust → Google Internet Authority → Gmail. The browser verifies each signature up to a root it trusts.</li>
+<li>Certificate types: <b>self-signed</b> (free, made with OpenSSL, trusted by nobody else); <b>DV</b> (Domain Validated: only proves you control the domain, free from Let's Encrypt); <b>EV</b> (Extended Validation: the CA checks the legal identity, about $1000–1500 a year).</li>
+</ul>
+<div class="lab" id="lab-chain">
+  <div class="lab-title">Will the browser accept this certificate chain?</div>
+  <div class="controls">
+    <label>Root in browser's trust store<select id="ch-root"><option value="yes">yes</option><option value="no">no (unknown / self-signed)</option></select></label>
+    <label>Intermediate signed by root<select id="ch-int"><option value="ok">valid signature</option><option value="bad">signature fails</option></select></label>
+    <label>Leaf name<input type="text" id="ch-name" value="mail.google.com"></label>
+    <label>Site you typed<input type="text" id="ch-site" value="mail.google.com"></label>
+    <label>Leaf status<select id="ch-st"><option value="ok">valid dates, not revoked</option><option value="exp">expired</option><option value="rev">revoked (on CRL / OCSP)</option></select></label>
+    <label>Issued by<select id="ch-who"><option value="legit">the domain owner's CA</option><option value="rogue">another trusted CA, for an attacker</option></select></label>
+  </div>
+  <div class="output" id="ch-out"></div>
+</div>
+
+<h2>Weaknesses of the CA system</h2>
+<ul>
+<li><b>Weakest link</b>: <i>any</i> trusted CA can sign {"mail.google.com", K<sub>attacker</sub>} and every browser accepts it. With hundreds of CAs, the whole system is only as strong as the weakest one.</li>
+<li>Incidents: CA breaches (e.g. 2011) and mis-issuance (Symantec issued 2,645 certificates wrongly); <b>eDellRoot</b> (2015): Dell laptops shipped a trusted root CA <b>together with its private key</b>, so anyone could issue certificates those laptops trusted; <b>compelled certificates</b>: a government forces a CA to issue a certificate for interception boxes.</li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Revocation / detection mechanism</th><th>Good</th><th>Bad</th></tr>
+<tr><td><b>CRL</b> (Certificate Revocation List): CA publishes revoked serial numbers periodically (+ delta CRLs)</td><td>simple</td><td>stale between updates; clients often skip it</td></tr>
+<tr><td><b>Short-lived certificates</b> (days)</td><td>revocation by expiry</td><td>heavy load on CAs and site owners</td></tr>
+<tr><td><b>OCSP</b> (Online Certificate Status Protocol): ask the CA "good / revoked / unknown?"</td><td>timely</td><td>traffic to the CA; <b>the CA learns which sites you visit</b>. Fix: <b>OCSP stapling</b>: the server attaches a fresh, signed, timestamped OCSP response.</td></tr>
+<tr><td><b>Perspectives</b> (2008): notary servers record which certificate each site has shown over time</td><td>detects MITM and compelled certificates</td><td>extra connection; the notary learns the site</td></tr>
+<tr><td><b>Convergence</b>: Perspectives over a 2-hop onion (the first server knows who asks, the second knows what)</td><td>privacy</td><td>latency</td></tr>
+</table></div>
+
+<h2>Certificate Transparency</h2>
+<ul>
+<li><b>CT</b> (Google, 2013): every certificate must be recorded in public, verifiable, <b>append-only logs</b>. Chrome rejects certificates that are not logged (since April 2018). A rogue certificate can still be issued, but not secretly.</li>
+<li>Logs are <b>Merkle hash trees</b>: leaves are certificates, each inner node hashes its two children, and the log signs the root: the <b>signed tree head</b> STH = {tree hash}<sub>K<sub>log</sub><sup>−1</sup></sub>.</li>
+<li><b>Proof of inclusion</b>: the log(n) sibling hashes on the path from a leaf to the root. <b>Consistency proof</b>: shows the new tree contains the old one unchanged (append-only).</li>
+<li>The CA submits a certificate and gets back an <b>SCT</b> (Signed Certificate Timestamp), a promise to add it within the <b>MMD</b> (maximum merge delay, e.g. 24 h). The SCT is embedded in the certificate.</li>
+<li><b>Monitors</b> watch logs for certificates for their domains; <b>auditors</b> check proofs and gossip STHs so a log can't show different views to different people. The logs themselves are not trusted (run by Google, DigiCert, Cloudflare and others).</li>
+<li>CT is <b>not revocation</b> (still CRL/OCSP), and "logged" doesn't mean "legitimate". Side effects: logs reveal internal subdomains; they also help spot phishing domains.</li>
+</ul>
+<div class="lab" id="lab-merkle">
+  <div class="lab-title">Merkle tree inclusion proof</div>
+  <p class="small muted">Toy 16-bit hash, only to show the structure. h(a, b) hashes two children.</p>
+  <div class="controls">
+    <label>Certificates in the log<input type="number" id="mk-n" value="8" min="2" max="16"></label>
+    <label>Prove inclusion of leaf #<input type="number" id="mk-i" value="5" min="0"></label>
+    <label class="inline"><input type="checkbox" id="mk-tamper"> log secretly changed leaf # (proof uses old root)</label>
+  </div>
+  <div id="mk-tree"></div>
+  <div class="output" id="mk-out"></div>
+</div>
+
+<h2>TLS</h2>
+<ul>
+<li><b>Session keys vs permanent keys</b>: a fresh random session key is set up in a handshake using a permanent key (shared key, PKI or a KDC = Key Distribution Center). Why not use the permanent key directly? Fresh keys stop <b>replay</b>, and a leaked session key doesn't expose the permanent key.</li>
+<li><b>TLS</b> (Transport Layer Security; based on SSL 3.0; latest <b>TLS 1.3 = RFC 8446, 2018</b>): confidentiality and integrity between two applications, sitting between TCP and the application (HTTPS = HTTP over TLS).</li>
+<li>Two protocols: <b>Handshake</b> (agree on algorithms, establish a shared secret with public-key crypto) and <b>Record</b> (protect data with it). Usually <b>unilateral</b>: the client authenticates the server's certificate. Mutual if the client also has a certificate.</li>
+</ul>
+<h3 class="toc-item">Handshake (up to TLS 1.2, RSA key transport)</h3>
+<ol class="steps">
+<li>Client hello, random r<sub>A</sub>, list of cipher suites and compression methods.</li>
+<li>Server hello, random r<sub>B</sub>, the chosen suite.</li>
+<li>Server's certificate.</li>
+<li>Client → server: premaster secret S encrypted with the server's public key, {S}<sub>server</sub>.</li>
+<li>Both compute <b>master key = h(S, r<sub>A</sub>, r<sub>B</sub>)</b>. Client sends ChangeCipherSpec ("from now on everything is protected").</li>
+<li>Client Finished: a <b>MAC over all previous handshake messages</b>, keyed from the master key.</li>
+<li>Server ChangeCipherSpec.</li>
+<li>Server Finished (MAC over the handshake). The Finished MACs detect a man in the middle who altered the negotiation (<b>downgrade</b> to a weak suite).</li>
+</ol>
+<p><b>Record protocol</b>: fragment → compress → <b>add MAC → encrypt</b> (MAC-then-Encrypt, not Encrypt-then-MAC) → add the TLS header. The header is <b>not</b> protected.</p>
+<div class="extra-block"><b>Extra</b> <b>Perfect forward secrecy</b> (PFS): session keys come from an <i>ephemeral</i> Diffie-Hellman exchange (DHE/ECDHE) and the server's long-term key only <b>signs</b>. With RSA key transport (step 4) anyone who later steals the server's private key can decrypt every recorded session; with PFS they can't. The TLS 1.3 handshake takes <b>1 round trip</b>: ClientHello + key share → ServerHello + key share, then the certificate, its signature (CertificateVerify) and Finished, already encrypted.</div>
+
+<h3 class="toc-item">Renegotiation attack</h3>
+<ol class="steps">
+<li>The attacker (a man in the middle) opens a TLS session with the server and sends <code>GET /pizza?toppings=sausage;address=attackeraddress</code> followed by <code>X-Ignore-This:</code> with <b>no newline</b>.</li>
+<li>The attacker triggers <b>renegotiation</b> and splices the victim's handshake into it. The victim sends <code>GET /pizza?…address=CLIENTaddr</code> with <code>Cookie: CLIENTcookie</code>.</li>
+<li>The server treats both parts as one stream: the victim's request line lands in the ignored header, and the request is the attacker's address <b>with the victim's cookie</b>. The pizza goes to the attacker, charged to the victim.</li>
+</ol>
+<p>Integrity is broken, confidentiality is not (the attacker never reads the victim's data). Patched by RFC 5746; renegotiation removed in TLS 1.3.</p>
+
+<h3 class="toc-item">Everything broke 2011–2017</h3>
+<p>Theme from the slides: the cryptography was rarely broken; attackers <b>rewrote the negotiation</b>, abused fallbacks, or used side channels.</p>
+<div class="table-wrap"><table>
+<tr><th>Class</th><th>Attacks</th><th>TLS 1.3 response</th></tr>
+<tr><td><b>Downgrade</b>: MITM rewrites the hello to ask for weak "export" crypto (512-bit keys)</td><td>FREAK (RSA_EXPORT, an implementation bug), Logjam (DHE_EXPORT, a protocol flaw)</td><td>export suites removed, fixed groups</td></tr>
+<tr><td><b>Version fallback</b>: attacker breaks connections; the browser retries with older versions down to SSL 3.0</td><td>POODLE</td><td><code>TLS_FALLBACK_SCSV</code> (RFC 7507); SSL 3.0 removed</td></tr>
+<tr><td><b>MAC-then-encrypt padding oracle</b> (timing or error messages reveal padding validity)</td><td>BEAST, Lucky 13 (~256 tries per byte)</td><td>CBC removed: AEAD only</td></tr>
+<tr><td><b>Compression</b> length side channel</td><td>CRIME (TLS compression), BREACH (HTTP compression)</td><td>compression removed (BREACH, at HTTP level, unfixed)</td></tr>
+<tr><td><b>RSA key-transport oracle</b> (PKCS#1 v1.5 padding)</td><td>Bleichenbacher 1998, DROWN 2016, ROBOT 2017</td><td>static RSA removed, PFS required</td></tr>
+<tr><td><b>Renegotiation</b></td><td>renegotiation splicing, Triple Handshake</td><td>renegotiation removed</td></tr>
+<tr><td><b>Cross-protocol</b>: a certificate is valid for a name, not for a service</td><td>ALPACA (2021): redirect the browser to an FTP or mail server that shares the certificate → upload/download/reflection → cookie theft, XSS</td><td>not fixed by 1.3; enforce ALPN and SNI</td></tr>
+</table></div>
+<p><b>TLS 1.3 summary</b>: drops every suite that is weak or lacks perfect forward secrecy (RC4, CBC mode, static RSA), removes renegotiation and compression, uses AEAD (authenticated encryption with associated data) only, and <b>encrypts the handshake</b> after ServerHello / key share, so the server certificate is hidden.</p>
+<div class="lab" id="lab-tlsmatch">
+  <div class="lab-title">Match the attack to what it exploited</div>
+  <div id="tm-game"></div>
+</div>
+
+<h2>HTTPS in practice</h2>
+<ul>
+<li><b>Proxies</b>: the browser sends <code>CONNECT host:443</code> to the proxy first, then runs TLS through it.</li>
+<li><b>Virtual hosting</b>: many sites share one IP, so the client names the site in the ClientHello: <b>SNI</b> (Server Name Indication), sent in <b>clear text</b>, so it leaks which site you visit. <b>ECH</b> (Encrypted Client Hello) encrypts it with a key published in DNS.</li>
+<li><b>SSL stripping</b> (Moxie Marlinspike, 2008): users type <code>bank.com</code>, which starts as HTTP and is upgraded. A man in the middle keeps the victim on HTTP by rewriting HTTPS links, redirects and forms, while talking HTTPS to the server.</li>
+<li><b>HSTS</b> (HTTP Strict Transport Security): <code>Strict-Transport-Security: max-age=63072000; includeSubDomains; preload</code>. The browser then always uses HTTPS for the site, and an invalid certificate is a hard failure (no click-through). The <b>first visit</b> is still vulnerable, so browsers ship a <b>preload list</b>. Clearing private data clears learned HSTS state.</li>
+<li><b>Mixed content</b>: an HTTP script inside an HTTPS page can be modified by an attacker and hijack the page. <code>Content-Security-Policy: upgrade-insecure-requests</code> rewrites the page's http:// requests to https://.</li>
+<li><b>Traffic analysis</b>: packet sizes and timing leak information even through TLS (e.g. which step of an online tax form you are on, detecting Tor). TLS allows up to 256 bytes of padding.</li>
+</ul>
+<div class="lab" id="lab-strip">
+  <div class="lab-title">Can a man in the middle SSL-strip this visit?</div>
+  <div class="controls">
+    <label>User types<select id="st-type"><option value="bare">bank.com (no scheme)</option><option value="https">https://bank.com</option></select></label>
+    <label>Site sends HSTS<select id="st-hsts"><option value="no">no</option><option value="yes">yes</option></select></label>
+    <label>Previous visit<select id="st-prev"><option value="no">first visit / data cleared</option><option value="yes">visited before (HSTS remembered)</option></select></label>
+    <label>On browser preload list<select id="st-pre"><option value="no">no</option><option value="yes">yes</option></select></label>
+  </div>
+  <div class="output" id="st-out"></div>
+</div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/pki.js"></script>
+</body>
+</html>

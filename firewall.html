@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firewalls · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="firewall">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>Firewalls &amp; evasion</h1>
+<p class="lead">L13 Firewall</p>
+<div class="meta-row" data-progress></div>
+<div data-practice="firewall"></div>
+
+<h2>What a firewall must do</h2>
+<ul>
+<li>Requirements: <b>all traffic</b> between the trusted and untrusted zones passes through it; only traffic <b>authorised by the policy</b> passes; the firewall itself is <b>immune to penetration</b> (hardened).</li>
+<li>Policy dimensions: <b>user control</b> (who), <b>service control</b> (which addresses, protocols, ports), <b>direction control</b> (inbound or outbound).</li>
+<li>Actions: <b>accept</b>; <b>deny</b> (drop silently); <b>reject</b> (drop and tell the sender, e.g. with ICMP).</li>
+<li><b>Ingress filtering</b> inspects incoming traffic (block attacks). <b>Egress filtering</b> inspects outgoing traffic (stop leaks, block e.g. social media at work).</li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Type</th><th>Looks at</th><th>Strength</th><th>Weakness</th></tr>
+<tr><td><b>Packet filter</b> (stateless)</td><td>headers of each packet, independently</td><td>fast, simple, in the kernel</td><td>no context: can't tell if a packet belongs to a real connection; can't see payload</td></tr>
+<tr><td><b>Stateful</b></td><td>packets in the context of a <b>connection state table</b></td><td>only lets in packets of connections that were opened properly; works for TCP, UDP, ICMP</td><td>the state table itself can be exhausted</td></tr>
+<tr><td><b>Application / proxy</b></td><td>up to the <b>application layer</b>. The client's connection ends at the proxy; the proxy opens a separate connection to the destination, impersonating the intended recipient (e.g. a web proxy)</td><td>content aware (URLs, commands), hides internal hosts</td><td>slow, one proxy per protocol, evaded by tunnels/VPNs</td></tr>
+</table></div>
+
+<h2>Netfilter &amp; kernel modules</h2>
+<ul>
+<li>Packet filtering happens <b>inside the kernel</b>. Linux gives two mechanisms so you don't need to recompile it: <b>Netfilter</b> (hooks at key points of the packet's path through the kernel) and <b>LKMs</b> (Loadable Kernel Modules, added/removed at run time by privileged users with <code>insmod</code> / <code>rmmod</code>).</li>
+<li>A module has an <b>initialisation</b> function (runs on insert: register the hook) and a <b>cleanup</b> function (runs on removal). <code>printk()</code> writes to the kernel buffer, read with <code>dmesg</code>.</li>
+<li>When a packet reaches a hook, Netfilter calls every callback registered there; each returns a <b>verdict</b>: <b>NF_ACCEPT</b> (continue), <b>NF_DROP</b> (discard), <b>NF_QUEUE</b> (pass to user space via nf_queue), <b>NF_STOLEN</b> (forget the packet, the module handles it), <b>NF_REPEAT</b> (call this module again).</li>
+</ul>
+<pre>unsigned int blockTelnet(void *priv, struct sk_buff *skb, const struct nf_hook_state *state) {
+    struct iphdr *iph = ip_hdr(skb);  struct tcphdr *tcph;
+    if (iph-&gt;protocol == IPPROTO_TCP) {
+        tcph = tcp_hdr(skb);
+        if (ntohs(tcph-&gt;dest) == 23) { printk(KERN_INFO "Dropping telnet packet\n"); return NF_DROP; }
+    }
+    return NF_ACCEPT;
+}
+/* in the module's init function: */
+hook.hook = blockTelnet;  hook.hooknum = NF_INET_PRE_ROUTING;
+hook.pf = PF_INET;        hook.priority = NF_IP_PRI_FIRST;
+nf_register_net_hook(&amp;init_net, &amp;hook);</pre>
+<div class="lab" id="lab-hooks">
+  <div class="lab-title">Which Netfilter hooks (and iptables chains) does a packet pass?</div>
+  <div class="controls">
+    <label>Packet<select id="hk-p"><option value="in">arrives for this host</option><option value="fwd">arrives, to be forwarded (router)</option><option value="out">created by a local process</option></select></label>
+  </div>
+  <div class="output" id="hk-out"></div>
+</div>
+
+<h2>iptables</h2>
+<ul>
+<li><b>iptables</b> is Linux's built-in firewall on top of Netfilter (kernel part: <b>Xtables</b>; user-space program: iptables).</li>
+<li>Structure: <b>tables</b> → <b>chains</b> (each chain = one Netfilter hook) → <b>rules</b>. Rules are checked <b>in order</b>; the first match decides (its target: ACCEPT, DROP, REJECT …). If none matches, the chain's <b>default policy</b> applies.</li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Table</th><th>Purpose</th><th>Chains</th></tr>
+<tr><td><b>filter</b></td><td>packet filtering</td><td>INPUT, FORWARD, OUTPUT</td></tr>
+<tr><td><b>nat</b></td><td>address translation</td><td>PREROUTING, OUTPUT, POSTROUTING</td></tr>
+<tr><td><b>mangle</b></td><td>modify packets</td><td>all five: PREROUTING, INPUT, FORWARD, OUTPUT, POSTROUTING</td></tr>
+</table></div>
+<p>Example from the slides: <b>increase every packet's TTL by 5</b> → mangle table, PREROUTING chain (so it applies to all packets, for this host or others): <code>iptables -t mangle -A PREROUTING -j TTL --ttl-inc 5</code>.</p>
+<pre>iptables -F                                          # flush
+iptables -P INPUT ACCEPT; iptables -P OUTPUT ACCEPT  # default ACCEPT while building
+iptables -A INPUT  -p tcp --dport 22 -j ACCEPT       # ssh in
+iptables -A INPUT  -p tcp --dport 80 -j ACCEPT       # http in
+iptables -A OUTPUT -p tcp -j ACCEPT                  # all outgoing tcp
+iptables -I INPUT 1 -i lo -j ACCEPT                  # loopback
+iptables -A OUTPUT -p udp --dport 53 -j ACCEPT       # DNS queries
+iptables -A INPUT  -p udp --sport 53 -j ACCEPT       # DNS replies
+iptables -P INPUT DROP; iptables -P OUTPUT DROP      # finally: default DROP
+iptables -A OUTPUT -m owner --uid-owner seed -j DROP # block one user (OUTPUT only)
+iptables -A INPUT -p tcp -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT   # stateful</pre>
+<p>Testing from another machine: Telnet (23) fails, <code>wget</code> on port 80 succeeds. Extensions: <b>conntrack</b> (rules on connection state, a stateful firewall) and <b>owner</b> (match the user/group id of the process that made the packet; only on <b>OUTPUT</b>, because incoming packets have no local owner).</p>
+<div class="lab" id="lab-ipt">
+  <div class="lab-title">iptables rule tester (filter table)</div>
+  <p class="small muted">One rule per line. Supported: <code>-P CHAIN ACCEPT|DROP</code>, <code>-A/-I CHAIN</code> with <code>-p tcp|udp|icmp</code>, <code>--dport</code>, <code>--sport</code>, <code>-s IP</code>, <code>-i lo</code>, <code>-m conntrack --ctstate …</code>, <code>-m owner --uid-owner user</code>, <code>-j ACCEPT|DROP|REJECT</code>.</p>
+  <textarea id="ip-rules" rows="9" spellcheck="false">-P INPUT DROP
+-P OUTPUT DROP
+-A INPUT -i lo -j ACCEPT
+-A INPUT -p tcp --dport 22 -j ACCEPT
+-A INPUT -p tcp --dport 80 -j ACCEPT
+-A INPUT -p udp --sport 53 -j ACCEPT
+-A OUTPUT -p tcp -j ACCEPT
+-A OUTPUT -p udp --dport 53 -j ACCEPT</textarea>
+  <div class="table-wrap" id="ip-out" style="margin-top:8px"></div>
+</div>
+
+<h3 class="toc-item">Connection tracking (stateful firewall)</h3>
+<ul>
+<li>A stateful firewall records attributes of each flow (IPs, ports, sequence numbers): the <b>connection state</b>, i.e. whether a packet belongs to an existing flow. It applies to TCP <b>and</b> connectionless UDP and ICMP.</li>
+<li>Linux: <code>nf_conntrack</code>, built on Netfilter. States: <b>NEW</b> (first packets; seen in one direction only), <b>ESTABLISHED</b> (traffic seen both ways), <b>RELATED</b> (a new connection linked to an existing one, e.g. FTP data alongside the control connection), <b>INVALID</b>.</li>
+</ul>
+
+<h2>Evading firewalls</h2>
+<ul>
+<li><b>Web proxy / anonymising proxy</b>: the firewall sees only the proxy as the destination.</li>
+<li><b>SSH tunnel</b> (local port forwarding): at home you can't Telnet to <code>work</code> (blocked), but SSH to <code>apollo</code> inside the company is allowed: <code>ssh -L 8000:work:23 user@apollo</code>. Then <code>telnet localhost 8000</code> goes through the encrypted SSH connection to apollo, which connects to work:23. The firewall sees only SSH.</li>
+<li>From inside a restrictive network: <code>ssh -L 8000:www.facebook.com:80 home</code>, then browse <code>localhost:8000</code>; the work firewall sees only SSH to your home machine.</li>
+<li><b>Dynamic port forwarding</b>: <code>ssh -D 9000 -C home</code> turns the SSH connection into a <b>SOCKS proxy</b> on port 9000 for any destination (the application must support SOCKS).</li>
+<li><b>VPN</b>: tunnels <i>all</i> IP traffic, encrypted; the firewall can't filter what's inside (see <a href="vpn.html">VPN</a>).</li>
+</ul>
+<div class="lab" id="lab-ssh">
+  <div class="lab-title">SSH tunnel builder</div>
+  <div class="controls">
+    <label>Mode<select id="ss-m"><option value="L">-L local port forward</option><option value="D">-D dynamic (SOCKS)</option></select></label>
+    <label>Local port<input type="number" id="ss-lp" value="8000"></label>
+    <label id="ss-tl">Target host:port (blocked)<input type="text" id="ss-t" value="work:23"></label>
+    <label>SSH server you can reach<input type="text" id="ss-s" value="user@apollo"></label>
+  </div>
+  <div class="output" id="ss-out"></div>
+</div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/firewall.js"></script>
+</body>
+</html>

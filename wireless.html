@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireless security · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="wireless">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>Wireless security</h1>
+<p class="lead">L18 Wireless security: Wi-Fi (WEP, WPA, WPA2, WPA3), Bluetooth KNOB, 5G IoT</p>
+<div class="meta-row" data-progress></div>
+<div data-practice="wireless"></div>
+
+<h2>Why wireless is hard to secure</h2>
+<ul>
+<li>No physical connection is needed: signals leak beyond walls, so anyone in range can <b>eavesdrop</b>, inject, or act as a <b>man in the middle</b>.</li>
+<li>Topologies: <b>infrastructure</b> (clients talk through an AP, access point) and <b>peer-to-peer / ad hoc</b>.</li>
+<li>The <b>SSID</b> (Service Set Identifier, the network name, up to 32 characters) is not authenticated, so an attacker can run a <b>rogue AP / evil twin</b> with a familiar SSID (e.g. a café's or an ISP's hotspot) and a fake login page.</li>
+<li><b>Wardriving</b>: driving around scanning for Wi-Fi networks with a laptop, a scanner such as NetStumbler, a high-gain antenna, a card supporting monitor mode, and optionally GPS. (Warchalking: marking open networks with chalk.)</li>
+<li><b>TJX</b> used WEP: 45 million customer records stolen, $40.9 million in settlements.</li>
+</ul>
+
+<h2>WEP</h2>
+<ul>
+<li><b>WEP</b> (Wired Equivalent Privacy, legacy IEEE 802.11, deprecated 2004). Goals: confidentiality, data integrity, access control. Constraint: cheap 1990s hardware. It encrypts each frame's body at the link layer.</li>
+<li><b>Encryption</b>: seed = <b>IV (24 bits) ‖ key (40 or 104 bits)</b> → <b>RC4</b> keystream; ciphertext = keystream ⊕ (message ‖ <b>CRC-32</b> of the message). The IV is sent in clear with the frame.</li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Weakness</th><th>Why it breaks WEP</th></tr>
+<tr><td><b>RC4</b></td><td>The first keystream bytes are not random and leak information about the key, so the key is easy to guess with enough packets.</td></tr>
+<tr><td><b>IV reuse</b></td><td>Some cards fix IV = 0 (allowed by 802.11!), others reset it to 0 at power-up. Only 24 bits: with 1500-byte packets at 5 Mbps it wraps in under 12 hours; with random IVs the birthday effect gives a repeat within about <b>5,000 packets</b> (minutes). Same IV + same key = same keystream.</td></tr>
+<tr><td><b>Known plaintext</b></td><td>Header text is predictable. If X is known: RC4(X) ⊕ X ⊕ RC4(Y) = Y, so other packets with that IV decrypt without breaking the key.</td></tr>
+<tr><td><b>CRC is linear</b></td><td>c(x ⊕ y) = c(x) ⊕ c(y), and no secret is involved (unlike an HMAC). Ciphertext′ = Ciphertext ⊕ (Δ, c(Δ)) decrypts to (M ⊕ Δ, c(M ⊕ Δ)): a valid frame, modified blindly without knowing M.</td></tr>
+<tr><td><b>Key management</b></td><td>One static pre-shared key for all devices; IV space too small and sent in plaintext.</td></tr>
+<tr><td><b>Authentication</b></td><td>Open-system authentication only checks the SSID. MAC filtering fails because MAC addresses are sent unencrypted (sniff one, spoof it); it also doesn't scale and raises privacy concerns.</td></tr>
+</table></div>
+<div class="lab" id="lab-crc">
+  <div class="lab-title">Flip bits in a WEP frame without the key</div>
+  <p class="small muted">Uses a linear CRC-32 (no initial/final XOR) so c(x ⊕ y) = c(x) ⊕ c(y) holds exactly; the real CRC-32 is affine and the same attack works with a constant.</p>
+  <div class="controls">
+    <label>Original message M (the attacker doesn't know it)<input type="text" id="w-m" value="PAY BOB $0010"></label>
+    <label>Attacker wants M′<input type="text" id="w-m2" value="PAY BOB $9910"></label>
+    <label>Keystream seed (IV ‖ key)<input type="number" id="w-k" value="42"></label>
+  </div>
+  <div class="output mono small" id="w-out"></div>
+</div>
+<div class="lab" id="lab-iv">
+  <div class="lab-title">How fast do IVs repeat?</div>
+  <div class="controls">
+    <label>IV size (bits)<input type="number" id="iv-b" value="24"></label>
+    <label>Packet size (bytes)<input type="number" id="iv-s" value="1500"></label>
+    <label>Throughput (Mbit/s)<input type="number" id="iv-r" value="5"></label>
+  </div>
+  <div class="output" id="iv-out"></div>
+</div>
+<ul>
+<li><b>Slow attack (sniffing)</b>: a 64-bit WEP key needs 50,000–200,000 packets with IVs; only about 1/4 of packets carry useful IVs, so 200,000–800,000 packets: hours or days.</li>
+<li><b>Fast attack (packet injection)</b>: capture an ARP request and <b>replay</b> it again and again; each replay triggers a reply with a new IV. A forged <b>de-authenticate</b> message to a client makes it reconnect and send fresh ARP traffic. Needs a special driver. In 2005 the FBI publicly cracked WEP in <b>3 minutes</b>.</li>
+</ul>
+
+<h2>WPA, WPA2, WPA3</h2>
+<ul>
+<li><b>WPA</b> (2003, a stepping stone): <b>128-bit key</b> and <b>48-bit IV</b>; authentication beyond a shared secret (username/password); keys change dynamically during the session; a cryptographic integrity check (instead of CRC); a <b>frame counter</b> against replay.</li>
+<li><b>WPA2</b> (IEEE 802.11i): <b>AES instead of RC4</b>, and <b>CCMP</b> (Counter Mode with CBC-MAC Protocol): compute a <b>64-bit MIC</b> (message integrity code) over the plaintext header and payload, then encrypt the payload and MIC (CTR mode). The header is authenticated but not encrypted.</li>
+<li><b>KRACK</b> (Key Reinstallation Attack) targets WPA2's handshake: the attacker <b>replays</b> a handshake message so the victim <b>reinstalls a key already in use</b>, which <b>resets its nonce/counter</b>. Counter mode with a repeated nonce reuses keystream, so the attacker can decrypt, inject and act as a man in the middle.</li>
+<li><b>WPA3</b>: fixes KRACK and adds a more secure handshake (<b>SAE</b>, a password-authenticated key exchange), <b>OWE</b> (Opportunistic Wireless Encryption) for open networks, <b>DPP</b> (Wi-Fi Device Provisioning Protocol) for devices without a screen, and a <b>192-bit</b> security suite.</li>
+<li>All of them protect traffic <b>only up to the access point</b>. Beyond it you need end-to-end protection (TLS, SSH, VPN, PGP), which is often simpler but configured per application.</li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th></th><th>WEP</th><th>WPA</th><th>WPA2</th><th>WPA3</th></tr>
+<tr><td>Cipher</td><td>RC4</td><td>RC4 (TKIP <span class="badge-extra">Extra</span>)</td><td>AES-CCMP</td><td>AES (+ 192-bit suite)</td></tr>
+<tr><td>Key / IV</td><td>40 or 104 / 24 bits</td><td>128 / 48 bits</td><td>128-bit AES</td><td>SAE-derived keys</td></tr>
+<tr><td>Integrity</td><td>CRC-32 (linear, keyless)</td><td>cryptographic MIC + frame counter</td><td>64-bit CBC-MAC MIC</td><td>as WPA2</td></tr>
+<tr><td>Known break</td><td>IV reuse, RC4, CRC</td><td>(transitional)</td><td>KRACK (handshake)</td><td>KRACK fixed</td></tr>
+</table></div>
+
+<h2>Bluetooth: the KNOB attack</h2>
+<ul>
+<li><b>KNOB</b> (Key Negotiation of Bluetooth; Antonioli, Tippenhauer &amp; Rasmussen, USENIX Security 2019, CVE-2019-9506), against Bluetooth BR/EDR (Classic).</li>
+<li>Device A proposes an encryption key size of 16 bytes. The attacker (in range, man in the middle) rewrites it to <b>1 byte</b>; B accepts (the spec allowed 1) and A accepts too. Both derive a key with only <b>8 bits of entropy</b>; the attacker brute-forces all <b>2<sup>8</sup> = 256</b> keys, then decrypts and injects.</li>
+<li>Why it works: the key-size negotiation is <b>neither authenticated nor integrity-protected</b> and the minimum was 1 byte; no secret is needed (the link key is never learned); it's invisible (encryption stays on); <b>all 14 chips tested</b> (Intel, Broadcom, Apple, Qualcomm…) were vulnerable.</li>
+<li>Fix: the Bluetooth SIG now requires keys of <b>at least 7 bytes</b>; vendors patched firmware/OS. Like KRACK, it's a design flaw in <b>negotiation</b>, not in the cipher.</li>
+</ul>
+<div class="lab" id="lab-knob">
+  <div class="lab-title">Brute-force time vs negotiated key size</div>
+  <div class="controls">
+    <label>Key size (bytes)<input type="number" id="kn-b" value="1" min="1" max="16"></label>
+    <label>Attacker's guesses per second<input type="number" id="kn-r" value="1000000"></label>
+  </div>
+  <div class="output" id="kn-out"></div>
+</div>
+
+<h2>5G IoT: Sni5Gect</h2>
+<p><b>Sni5Gect</b> (USENIX Security 2025, GSMA CVD-2024-0096): attacks on 5G devices <b>without a fake base station</b>, from about 20 m: fingerprinting, authentication bypass, 5Ghoul crashes and hangs, single-stage and multi-stage <b>downgrades</b> (the latter affects 3GPP). See also the <a href="guest.html">5G guest lecture</a>.</p>
+<div class="callout tip"><span class="label">Summary from the slides</span>Vulnerabilities can come from the <b>encryption algorithm</b> (RC4), the <b>implementation</b> (IV = 0), or the <b>specification</b> itself: handshake and signalling phases that are not protected (KRACK, KNOB).</div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/wireless.js"></script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Internet routing security · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="routing">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>Internet routing: BGP, RPKI, SCION</h1>
+<p class="lead">L14 Internet routing security</p>
+<div class="meta-row" data-progress></div>
+<div data-practice="routing"></div>
+
+<h2>Autonomous systems &amp; BGP</h2>
+<ul>
+<li>An <b>AS</b> (Autonomous System) is a group of one or more IP prefixes under one administration (an ISP, a university, a company), run by one or more operators. Interior routers handle routing inside; <b>BGP routers</b> at the border talk to other ASes.</li>
+<li>Each AS has an <b>ASN</b> (AS number): 16-bit values, with 64512–65535 reserved (private); about 60,000 in use. SingTel 7473, NUS 7472, SUTD 55919, Google 15169 (and others).</li>
+<li><b>BGP</b> (Border Gateway Protocol) is the de facto inter-domain routing protocol. It is a <b>path-vector</b> protocol: each advertisement carries a prefix and the list of ASes to reach it, e.g. <code>69.63.176.0/24: ST, 4323, 2828, D</code>. Each AS prepends itself when it passes a route on.</li>
+<li>It is <b>policy based</b>, driven by economics rather than performance (not shortest paths). The protocol is simple but configuration is complex and manual, the entire world sees advertisements, and one error can disrupt traffic globally.</li>
+</ul>
+
+<h3 class="toc-item">Business relationships</h3>
+<ul>
+<li><b>Customer → provider</b>: the customer pays the provider for transit.</li>
+<li><b>Peer ↔ peer</b>: exchange traffic between their own customers for free (e.g. tier-1 ISPs such as AT&amp;T, Verizon, Level 3, Sprint). A peer has <b>no incentive</b> to carry traffic between two of its other peers or providers.</li>
+<li><b>Route selection</b> (in order): highest <b>local preference</b> (enforces relationships: customer routes &gt; peer routes &gt; provider routes, because customers pay you) → shortest <b>AS path</b> → lowest <b>IGP</b> (Interior Gateway Protocol) cost to the exit → lowest <b>router ID</b> (tie-break).</li>
+<li><b>Export</b>: routes learned from <b>customers</b> (and your own) go to <b>everyone</b>; routes learned from peers or providers go to <b>customers only</b>.</li>
+<li><b>Anycast</b>: several servers in different places announce the same prefix; BGP sends each client to the nearest one (used for DNS root servers).</li>
+</ul>
+<div class="lab" id="lab-sel">
+  <div class="lab-title">BGP route selection and export</div>
+  <p class="small muted">Your AS has learned these routes to 69.63.176.0/24. Edit the relationship or the AS path.</p>
+  <div class="table-wrap"><table id="sel-tab"><tr><th>Learned from</th><th>Relationship</th><th>AS path</th><th>IGP cost</th></tr></table></div>
+  <div class="output" id="sel-out"></div>
+</div>
+
+<h2>Attacks on BGP</h2>
+<p>BGP has <b>no confidentiality, no integrity and no availability</b> protection. Anyone running a BGP router can announce anything. Three main attacks: <b>prefix theft</b> (hijacking), <b>AS-path truncation</b>, <b>AS-path alteration</b>.</p>
+<ul>
+<li><b>Prefix hijacking (invalid origin)</b>: M announces Google's prefix as its own. Neighbours that prefer M's route send Google's traffic to M. Two different origin ASes for one prefix is a <b>MOAS</b> (multiple origin AS) anomaly, which can be detected.</li>
+<li><b>More-specific prefix</b>: announcing a longer prefix (e.g. a /24 inside a /22) wins everywhere, because routers use <b>longest-prefix match</b>.</li>
+<li><b>One-hop hijack (invalid next hop)</b>: M announces the path "M G", claiming to be directly connected to Google. The origin is still correct, so there is no MOAS anomaly.</li>
+<li><b>Interception = hijacking + forwarding</b>: to stay stealthy, the attacker passes the traffic on to the real destination after reading it. <b>Success condition</b>: none of the ASes on the attacker's own route to the prefix may adopt the attacker's bogus route (otherwise its forwarded packets come straight back).</li>
+<li>Real cases: <b>Pakistan Telecom hijacked YouTube</b> (2008): it announced YouTube's prefix to block it nationally, its provider PCCW propagated it, and YouTube went down worldwide. <b>Russia hijacked a Twitter prefix</b> (2022): thanks to RPKI the fake announcement didn't spread far.</li>
+</ul>
+<div class="lab" id="lab-hijack">
+  <div class="lab-title">Longest-prefix match, hijacks and RPKI</div>
+  <div class="controls">
+    <label>Destination IP<input type="text" id="hj-ip" value="208.65.153.238"></label>
+    <label>Attacker announces<select id="hj-a"><option value="none">nothing</option><option value="same">208.65.152.0/22 (same prefix, origin AS 17557)</option><option value="more" selected>208.65.153.0/24 (more specific, origin AS 17557)</option><option value="onehop">208.65.152.0/22 with path “17557 36561” (one-hop)</option></select></label>
+    <label class="inline"><input type="checkbox" id="hj-rpki"> your router validates RPKI (ROA: 208.65.152.0/22, max /22, AS 36561)</label>
+  </div>
+  <div class="output" id="hj-out"></div>
+</div>
+
+<h2>RPKI and BGPsec</h2>
+<ul>
+<li><b>RPKI</b> (Resource Public Key Infrastructure): certifies which AS owns which address blocks, i.e. binds prefixes to the ASes <b>authorised to originate</b> them. Routers reject announcements with an invalid origin ("RPKI invalid"). Stops origin hijacks, <b>not</b> forged paths (a one-hop hijack keeps the right origin).</li>
+<li><b>BGPsec</b>: each AS <b>signs</b> the path it passes on, so a receiver can check that every AS on the path really sent it. Provides <b>AS-path integrity</b>.</li>
+<li>In <b>partial deployment</b> BGPsec gives meagre benefits (Lychev et al., SIGCOMM'13): routers must still accept unsigned routes from legacy ASes, so an attacker just sends an unsigned route (a downgrade). Example: AS 666 launches a next-AS attack against AS 1 ("path [666 1]"), not prevented when the path crosses legacy ASes.</li>
+<li>Both have practical issues and are not widely deployed.</li>
+</ul>
+
+<h2>SCION: a clean-slate design</h2>
+<ul>
+<li>Problems with today's Internet: endpoints have <b>too little path control</b> (a destination can't choose its inbound paths), <b>no routing isolation</b> (a failure or attack anywhere has global effects), global visibility of paths doesn't scale, and routing/forwarding tables keep growing.</li>
+<li>Wish list: <b>isolation</b> (localise attacks; mutually distrusting domains, no single root of trust), <b>balanced control</b> (source, destination and transit ISPs all have a say; rich policies, DDoS defences), <b>explicit trust</b> (know whom you must trust; accountability).</li>
+<li><b>Trust domains (TDs)</b>: the network is split into TDs (e.g. countries under one legal framework) that compute routes independently. Each <b>TD core</b> is a set of interconnected tier-1 <b>ADs</b> (autonomous domains, i.e. ISPs).</li>
+<li><b>Path construction</b>: the core periodically sends <b>PCBs</b> (Path Construction Beacons) downwards. Each AD adds its ingress/egress interfaces, an <b>opaque field</b> protected by a MAC computed with a key only that AD knows, and a <b>signature</b>, then forwards k of them to each neighbour. An endpoint AD ends up with several verified up-paths and down-paths and registers them with path servers.</li>
+<li><b>Forwarding</b>: the source joins an up-path and the destination's down-path (shortcuts allowed) and puts the full path in the packet header. Routers just check their own opaque field: <b>no inter-domain forwarding tables</b>.</li>
+<li>Benefits: routing updates scoped to the local TD (scalability), source/destination path control, avoiding paths under attack (DDoS defence), smaller trusted computing base (TD core and on-path ADs), simple and efficient routers. SCION is increasingly deployed, <b>coexisting</b> with today's Internet.</li>
+</ul>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/routing.js"></script>
+</body>
+</html>

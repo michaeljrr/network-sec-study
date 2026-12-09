@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guest lectures · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="guest">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>Guest lectures: 5G, honeypots, CPS anomaly detection</h1>
+<p class="lead">5G security · Insights of honeypots (Anand Agrawal, iTrust) · CPS anomaly detection (Gauthama Raman M R, iTrust)</p>
+<div class="callout warn"><span class="label">Exam scope</span>Guest lectures are examined in the <b>MCQ</b> part only; short-answer questions cover the lectures.</div>
+<div class="meta-row" data-progress></div>
+<div data-practice="guest"></div>
+
+<h2>5G security</h2>
+<ul>
+<li>Three service scenarios: <b>eMBB</b> (enhanced Mobile Broadband: more spectrum, mmWave, beamforming, massive MIMO = multiple-input multiple-output antennas), <b>URLLC</b> (Ultra-Reliable Low-Latency Communications: edge computing), <b>mMTC</b> (massive Machine-Type Communications: signalling optimisation). All are served by <b>network slicing</b>.</li>
+<li>Bands: low (&lt; 1 GHz, 10–30 km), mid (1–6 GHz, 2–5 km), mmWave (24–40 GHz, 100–300 m).</li>
+<li>User-plane path: <b>UE</b> (user equipment) → <b>gNB</b> (base station) → <b>GTP-U tunnel</b> (GPRS Tunnelling Protocol, on interface N3; each tunnel has a <b>TEID</b>, tunnel endpoint identifier) → <b>UPF</b> (User Plane Function, decapsulates) → N6 → data network. GTP has <b>no authentication</b>: it assumes a closed "walled garden".</li>
+<li><b>5G-AKA</b> (Authentication and Key Agreement): a long-term key K stored in the <b>USIM</b> and the home network. Authentication is <b>mutual</b> and mandatory, so a fake base station can't complete it. User-plane integrity protection is optional.</li>
+<li>What changed from 4G: <b>SBA</b> (Service-Based Architecture: the core is HTTP/2 microservices, bringing web bugs), slicing (multi-tenancy), edge and small cells (weak physical perimeter), IP-based backhaul.</li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Challenge</th><th>Attack</th><th>Mitigation</th></tr>
+<tr><td>1. Identity privacy</td><td><b>IMSI catcher</b>: a fake base station asks for the permanent identity (IMSI = International Mobile Subscriber Identity; in 5G the SUPI, Subscription Permanent Identifier)</td><td><b>SUCI</b> (Subscription Concealed Identifier): the SUPI encrypted with the home network's public key. Gaps: NSA (non-standalone 5G on a 4G core), the "null scheme", downgrades</td></tr>
+<tr><td>2. Location privacy</td><td>ToRPEDO (paging timing reveals presence), PIERCER (permanent ID in paging)</td><td>temporary IDs, refreshed often; no clean fix (the network must page you)</td></tr>
+<tr><td>3. Baseband</td><td>crafted messages from a rogue base station crash or exploit the modem</td><td>fuzzing, formal verification, sandboxing, updates (e.g. 5GBaseChecker)</td></tr>
+<tr><td>4. Core network</td><td>~749k GTP hosts exposed on the Internet; 38 misusable messages → DoS, session hijack, reflective DDoS</td><td>control plane: mutual TLS + OAuth2 tokens from the NRF (NF Repository Function), zero trust; user plane: IPsec on N3 (optional), GTP firewalls</td></tr>
+<tr><td>5. Slicing</td><td>a UE nests a GTP-U header in its own traffic, and the UPF forwards the inner packet into the core (CCS'25); noisy neighbours, leakage between slices</td><td>explicit policies, quotas, validating inner headers, monitoring</td></tr>
+</table></div>
+<div class="callout"><span class="label">Why can't 5G just hide the identity before authentication?</span>The network must know <i>who</i> you are to fetch the right key K for AKA. SUCI solves it by sending the identity encrypted to the home network.</div>
+
+<h2>Honeypots</h2>
+<ul>
+<li>A <b>honeypot</b> is a decoy that is deliberately <b>exposed</b>, <b>instrumented</b> and <b>isolated</b>. A production server serves users; a honeypot serves <b>observation</b>: any contact with it is suspicious and worth inspecting.</li>
+<li>Mechanism: <b>attract → engage → record → improve</b> (feed findings back into detection rules, hardening, threat intelligence).</li>
+<li>Evidence: <b>network</b> (who connected, which ports, what traffic), <b>authentication and host</b> (login attempts, commands, files, processes), <b>malware</b> artefacts and central logs. It shows the attacker's <b>whole journey</b>, not just one alert.</li>
+<li>Payoffs: <b>early warning</b>, <b>threat research</b>, <b>deception</b> (waste the attacker's time), <b>training</b>. It complements firewalls and IDS/IPS; alerts go to the <b>SOC</b> (security operations centre).</li>
+<li>Four <b>independent</b> design choices: interaction <b>low</b> (simulated Telnet/SSH/HTTP banner: fast to deploy, narrow attack surface, shallow evidence, simple containment) vs <b>high</b> (real login, shell, files, network: realistic, rich evidence, costly, needs strong containment); <b>real / virtual / hybrid</b>; <b>server-side</b> (wait for attackers) vs <b>client-side</b> (visit malicious sites); <b>research</b> vs <b>production</b>.</li>
+<li>Placement: Internet perimeter, <b>DMZ</b>, or internal (to catch lateral movement). Containment: isolate (VLAN), <b>restrict outbound traffic</b>, log off the box, reset to a known image, clear governance.</li>
+<li>SUTD IoT honeypot: 40 public IPs forwarding (via VPN) to 11 real IoT devices, April 2017 – November 2018; 12.57 million failed SSH logins. <b>ATLAS</b>: a hybrid IoT honeypot pipeline (capture → attribute → retrieve → analyse with Ghidra → cluster); 65% of its malware was found earlier than, or never on, VirusTotal. ICS: <b>MiniCPS</b>, a virtual water-treatment plant (PLCs = programmable logic controllers, an HMI = human-machine interface, EtherNet/IP).</li>
+</ul>
+<div class="lab" id="lab-hp">
+  <div class="lab-title">Classify the honeypot design choices</div>
+  <div id="hp-game"></div>
+</div>
+
+<h2>CPS anomaly detection</h2>
+<ul>
+<li>Motivation: <b>Oldsmar</b> water plant 2021: an intruder changed the sodium hydroxide setpoint from 100 to 11,100 ppm. In <b>IT</b>, downtime of hours is tolerable; in <b>OT</b> (operational technology) it isn't. (Purdue model of ICS layers.)</li>
+<li>iTrust testbeds: <b>SWaT</b> (water treatment), <b>WaDi</b> (water distribution), <b>EPIC</b> (electric power), IoT; datasets on request. One row per second, one column per tag.</li>
+<li>Tag names: <code>LIT101.Pv</code> = LIT (level transmitter), stage <b>1</b>, device number <b>01</b>, <code>.Pv</code> = process value. FIT = flow, AIT = analyser, MV = valve, P = pump; <code>.Status</code> columns hold discrete states.</li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th></th><th>Design-centric (DAD, distributed anomaly detection)</th><th>Data-centric (AICrit)</th></tr>
+<tr><td>Built from</td><td>the plant design and the laws of physics</td><td>operational data from the plant</td></tr>
+<tr><td>Detects by</td><td><b>invariants</b> derived from the design</td><td>learning normal behaviour, predicting each component, flagging deviations</td></tr>
+<tr><td>Scope</td><td>whole plant or each sub-process</td><td>each component, or a set of highly correlated ones</td></tr>
+<tr><td>AI used</td><td>an LLM reads the design</td><td>deep learning on data patterns</td></tr>
+</table></div>
+<ul>
+<li><b>Invariant</b>: a condition that is always true, or true in a given plant state: <b>if C<sub>1</sub>(S) then C<sub>2</sub>(S)</b> (C<sub>1</sub> guards C<sub>2</sub>). Example: if FIT101 == No flow then MV101 == Close. Five ways to generate them: state entanglement (the focus), state model, state condition graphs, component chatter, state bounds and direction.</li>
+<li><b>State entanglement</b>: list components and their state spaces; pair two of them; physics splits the joint states into <b>expected</b> and <b>prohibited</b>. Expected pair → invariant; prohibited pair → alert rule: if FIT101 == Flow and MV101 == Close then Alert.</li>
+<li><b>AICrit</b>: learn spatio-temporal dependencies (LIT101(t) from its own past and from FIT101, FIT201), predict x̂(t), compute the <b>residue</b> e(t) = x(t) − x̂(t), and alert when it leaves the learned control limits (UCL/LCL, upper/lower control limit). Attack types in the demo: min-max, surge, bias, geometric.</li>
+</ul>
+<div class="lab" id="lab-inv">
+  <div class="lab-title">State entanglement: P101 and FIT201 (the in-class exercise)</div>
+  <p class="small muted">Pump P101 pushes water out of the tank past flow meter FIT201. Mark each joint state, then read off the invariant and alert.</p>
+  <div class="table-wrap"><table>
+    <tr><th></th><th>FIT201 = No flow</th><th>FIT201 = Flow</th></tr>
+    <tr><th>P101 = On</th><td><select id="inv-on-no"><option value="">?</option><option value="e">expected</option><option value="p">prohibited</option></select></td><td><select id="inv-on-fl"><option value="">?</option><option value="e">expected</option><option value="p">prohibited</option></select></td></tr>
+    <tr><th>P101 = Off</th><td><select id="inv-off-no"><option value="">?</option><option value="e">expected</option><option value="p">prohibited</option></select></td><td><select id="inv-off-fl"><option value="">?</option><option value="e">expected</option><option value="p">prohibited</option></select></td></tr>
+  </table></div>
+  <div class="output" id="inv-out"></div>
+</div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/guest.js"></script>
+</body>
+</html>

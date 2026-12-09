@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Packet sniffing &amp; spoofing · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="sniffing">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>Packet sniffing &amp; spoofing</h1>
+<p class="lead">L4 Packet sniffing and spoofing. The slides say: no need to memorise the code, understand the mechanism.</p>
+<div class="meta-row" data-progress></div>
+<div data-practice="sniffing"></div>
+
+<h2>How packets are received</h2>
+<ol class="steps">
+<li>Every NIC (Network Interface Card) on a shared medium hears every frame.</li>
+<li>The NIC checks the <b>destination MAC</b>. If it matches (or is broadcast), the frame is copied into a buffer in the <b>kernel</b>; otherwise it is dropped.</li>
+<li>The kernel processes the protocol layers and copies the data to the <b>user-space</b> program that owns the socket.</li>
+</ol>
+<ul>
+<li>In <b>promiscuous mode</b> the NIC passes <b>every</b> frame to the kernel; a registered sniffer sees all of them. On Wi-Fi this is <b>monitor mode</b>.</li>
+<li>A normal socket only receives packets addressed to its port. A <b>raw socket</b> receives all packets (of the chosen type) and, with promiscuous mode, the whole LAN's traffic.</li>
+</ul>
+
+<h2>BPF: filtering in the kernel</h2>
+<ul>
+<li><b>BPF</b> (Berkeley Packet Filter): the filter is written and compiled in user space (e.g. <code>tcpdump -i em1 port 22 -dd</code> prints the compiled code) but <b>runs inside the kernel</b>.</li>
+<li>Attached to a socket with <code>setsockopt(sock, SOL_SOCKET, SO_ATTACH_FILTER, &amp;bpf, sizeof(bpf))</code>. The kernel runs it on every packet; only accepted packets go up the stack.</li>
+<li>Why: without it every packet is copied from kernel to user space and then thrown away, many expensive switches. With it unwanted packets are dropped early. Filters can be changed <b>without recompiling the kernel</b>. Most useful in promiscuous mode, where most traffic is uninteresting.</li>
+</ul>
+
+<h2>PCAP</h2>
+<ul>
+<li>Raw sockets are awkward: filters are hard to write and nothing is optimised. The <b>PCAP</b> (packet capture) library still uses raw sockets inside, but gives a <b>platform-independent API</b> and <b>human-readable filter expressions</b> that it compiles to BPF.</li>
+<li>Flow: <code>pcap_open_live("eth3", BUFSIZ, 1 /*promiscuous*/, …)</code> → <code>pcap_compile(handle, &amp;fp, "icmp", 0, net)</code> → <code>pcap_setfilter</code> → <code>pcap_loop(handle, -1, got_packet, NULL)</code>, which calls <code>got_packet</code> for every captured packet.</li>
+<li><b>Processing a captured packet</b>: the buffer starts with the Ethernet header, so type-cast it to an Ethernet header struct. Move the pointer past it and cast to an IP header struct. Use the IP header's <b>header length field (× 4 bytes)</b> to find where the TCP/UDP/ICMP header starts, and cast again.</li>
+</ul>
+<div class="lab" id="lab-filter">
+  <div class="lab-title">pcap filter playground</div>
+  <p class="small muted">A small subset of the pcap filter language: <code>tcp udp icmp arp</code>, <code>port N</code>, <code>src/dst port N</code>, <code>host IP</code>, <code>src/dst host IP</code>, <code>net 10.0.2.0/24</code>, combined with <code>and</code>, <code>or</code>, <code>not</code> and brackets.</p>
+  <div class="controls">
+    <label>Filter<input type="text" id="f-expr" value="tcp and port 23" style="width:320px"></label>
+    <label>Presets<select id="f-pre"><option value="">pick one…</option><option>icmp</option><option>tcp and port 23</option><option>src host 10.0.2.6 and icmp</option><option>tcp and dst port 80 or dst port 443</option><option>tcp and (dst port 80 or dst port 443)</option><option>net 10.0.2.0/24 and not tcp</option><option>udp and port 53</option></select></label>
+  </div>
+  <div class="table-wrap" id="f-out"></div>
+</div>
+
+<h2>Packet spoofing</h2>
+<ul>
+<li><b>Spoofing</b> = sending a packet in which some critical information is <b>forged</b>, usually the source IP. Many attacks in this course rely on it (Smurf, SYN flood, RST, DNS poisoning).</li>
+<li>Two steps: <b>construct</b> the packet (fill in the ICMP/UDP header and payload, then the IP header, compute checksums), then <b>send</b> it.</li>
+<li>Use a raw socket with <code>IP_HDRINCL</code> set: "the IP header is included", so the OS does not generate one and sends our forged header as is. Without it the OS would fill in the real source address.</li>
+<li><b>Sniffing then spoofing</b> (e.g. a man-in-the-middle reply): capture the packet of interest with PCAP, copy it, <b>swap source and destination</b> (IP and ports), replace the data, send the forged reply. If it arrives before the genuine one, the victim accepts it.</li>
+<li><b>Scapy (Python)</b>: building packets is very simple, but slow. <b>C with raw sockets</b>: much faster, but building packets is complicated.</li>
+</ul>
+<pre># C: sniff every frame, promiscuous
+sock = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
+mr.mr_type = PACKET_MR_PROMISC; setsockopt(sock, SOL_PACKET, PACKET_ADD_MEMBERSHIP, &amp;mr, sizeof(mr));
+# C: spoof — we supply the IP header ourselves
+sock = socket(AF_INET, SOCK_RAW, IPPROTO_RAW);
+setsockopt(sock, IPPROTO_IP, IP_HDRINCL, &amp;on, sizeof(on));
+sendto(sock, ip, ntohs(ip-&gt;iph_len), 0, (struct sockaddr *)&amp;dest, sizeof(dest));
+
+# Scapy
+sniff(iface='eth0', filter='icmp', prn=lambda p: p.show())
+send(IP(src='1.2.3.4', dst='10.0.2.5')/ICMP())                       # spoofed ping
+send(IP(src=A, dst=B)/UDP(sport=8888, dport=9090)/"hello")           # spoofed UDP
+def spoof(p):                                                         # sniff-then-spoof echo reply
+    send(IP(src=p[IP].dst, dst=p[IP].src, ihl=p[IP].ihl) /
+         ICMP(type=0, id=p[ICMP].id, seq=p[ICMP].seq) / p[Raw].load)
+sniff(filter='icmp and src host 10.0.2.6', prn=spoof)</pre>
+<div class="lab" id="lab-spoof">
+  <div class="lab-title">Sniff-then-spoof: build the forged echo reply</div>
+  <p class="small muted">10.0.2.6 pings a host that does not answer (1.2.3.4). The attacker on the same LAN sniffs the request and answers in its place.</p>
+  <div class="controls">
+    <label>Request src IP<input type="text" id="s-src" value="10.0.2.6"></label>
+    <label>Request dst IP<input type="text" id="s-dst" value="1.2.3.4"></label>
+    <label>ICMP id<input type="number" id="s-id" value="4321"></label>
+    <label>ICMP seq<input type="number" id="s-seq" value="7"></label>
+  </div>
+  <div class="output" id="s-out"></div>
+</div>
+
+<h2>Endianness</h2>
+<ul>
+<li><b>Endianness</b> = the order in which the bytes of a multi-byte value are stored in memory.</li>
+<li><b>Big endian</b>: the most significant byte at the <b>lowest</b> address. <b>Little endian</b>: the most significant byte at the <b>highest</b> address (Windows and Linux on x86 are little endian; IBM AIX is big endian).</li>
+<li>Machines with different byte orders would misread each other, so protocols use <b>network byte order = big endian</b>. Convert with <code>htons/htonl</code> (host to network, short/long) and <code>ntohs/ntohl</code>.</li>
+</ul>
+<div class="lab" id="lab-endian">
+  <div class="lab-title">Byte order in memory</div>
+  <div class="controls">
+    <label>32-bit value (hex)<input type="text" id="n-val" value="AABBCCDD"></label>
+    <label>Start address (hex)<input type="text" id="n-addr" value="1000"></label>
+  </div>
+  <div class="output" id="n-out"></div>
+</div>
+<div class="callout exam"><span class="label">Slide exercise</span>0xAABBCCDD stored at 0x1000. <b>Big endian</b>: 0x1000 = AA, 0x1001 = BB, 0x1002 = CC, 0x1003 = DD. <b>Little endian</b>: 0x1000 = DD, 0x1001 = CC, 0x1002 = BB, 0x1003 = AA.</div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/sniffing.js"></script>
+</body>
+</html>

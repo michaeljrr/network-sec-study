@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network models, MAC &amp; ARP · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="layers">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>Network models, MAC &amp; ARP</h1>
+<p class="lead">L3 Network protocols and the OSI model</p>
+<div class="meta-row" data-progress></div>
+<div data-practice="layers"></div>
+
+<h2>How the Internet is organised</h2>
+<ul>
+<li>The Internet is a <b>network of networks</b>. Each <b>AS</b> (Autonomous System, e.g. an ISP or a university) runs its own interior routing; <b>BGP</b> (Border Gateway Protocol) connects ASes (see <a href="routing.html">Routing</a>).</li>
+<li>Standards are published as <b>RFCs</b> (Requests For Comments) by the <b>IETF</b> (Internet Engineering Task Force).</li>
+<li><b>Circuit switching</b> (old telephone network): a dedicated path is reserved for the call, so performance is guaranteed but capacity is wasted when idle. <b>Packet switching</b> (Internet): data is split into independent packets, each routed separately, <b>best effort</b>, possibly over different routes.</li>
+<li><b>Connectionless</b> service (UDP, User Datagram Protocol): just send. <b>Connection-oriented</b> service (TCP, Transmission Control Protocol): set up, transfer, tear down, like a virtual circuit.</li>
+</ul>
+
+<h2>Layers</h2>
+<div class="table-wrap"><table>
+<tr><th>OSI layer</th><th>Unit (PDU)</th><th>Addressing</th><th>Examples / devices</th><th>Typical attacks (this course)</th></tr>
+<tr><td>7–5 Application (+ presentation, session)</td><td>message</td><td>URL / names</td><td>HTTP, DNS, SMTP, SSH, Telnet</td><td>DNS spoofing, CSRF, XSS</td></tr>
+<tr><td>4 Transport</td><td>segment</td><td>port (16 bit)</td><td>TCP, UDP</td><td>SYN flood, RST, session hijacking</td></tr>
+<tr><td>3 Network</td><td>packet (datagram)</td><td>IP address (IPv4 32 bit, IPv6 128 bit)</td><td>IP, ICMP; router</td><td>IP spoofing, Smurf, BGP hijack</td></tr>
+<tr><td>2 Data link</td><td>frame</td><td>MAC address (48 bit)</td><td>Ethernet, Wi-Fi, ARP; switch</td><td>ARP spoofing, MAC spoofing, WEP</td></tr>
+<tr><td>1 Physical</td><td>bits</td><td>none</td><td>cable, fibre, radio</td><td>wiretapping, jamming</td></tr>
+</table></div>
+<p><b>Encapsulation</b>: each layer's whole packet becomes the payload of the layer below, which adds its own header (and the link layer a footer). On receipt each layer strips its header and passes the payload up.</p>
+<div class="lab" id="lab-encap">
+  <div class="lab-title">Encapsulation explorer</div>
+  <div class="controls">
+    <label>Application<select id="e-app"><option value="http">HTTP GET</option><option value="dns">DNS query</option><option value="telnet">Telnet keystroke</option><option value="ping">ping (no transport layer)</option></select></label>
+    <label>Look from layer<select id="e-layer"><option value="2">2 – link (what a sniffer sees)</option><option value="3">3 – network (a router)</option><option value="4">4 – transport</option><option value="7">7 – application</option></select></label>
+  </div>
+  <div id="e-out"></div>
+</div>
+
+<h2>MAC addresses &amp; switches</h2>
+<ul>
+<li><b>MAC</b> (Media Access Control) address: 48 bits, written <code>00-1A-A1-…</code>. The first 3 octets are the <b>OUI</b> (Organizationally Unique Identifier) assigned by the IEEE to the manufacturer (e.g. Cisco 00-1A-A1).</li>
+<li>It is burnt into the NIC (Network Interface Card) but <b>can be changed in the driver</b> by an administrator: <code>ifconfig eth0 hw ether &lt;new MAC&gt;</code>.</li>
+<li>A <b>switch</b> learns which MAC sits on which port and forwards a frame only to the destination's port. Unknown destination → broadcast to all ports. Switches can do <b>MAC filtering</b> (only allow known MACs).</li>
+<li><b>MAC spoofing</b>: learn an allowed MAC, set it on your NIC, unplug the real machine. Defences: block a port when its machine is unplugged, disallow duplicate MACs.</li>
+<li><b>Promiscuous mode</b>: the NIC passes <i>every</i> frame it sees to the OS, not only those addressed to it. On Wi-Fi the equivalent is <b>monitor mode</b>.</li>
+</ul>
+
+<h2>ARP and ARP spoofing</h2>
+<ul>
+<li><b>ARP</b> (Address Resolution Protocol) maps an IP address to a MAC address on the local network. Host 2 broadcasts "who has IP1? Tell IP2"; the owner replies "IP1 is at MAC1". Answers are cached (<code>arp -a</code> shows the cache).</li>
+<li>ARP is <b>stateless and unauthenticated</b>: a host updates its cache from <i>any</i> reply, even one it never asked for (an unsolicited or <b>gratuitous</b> reply).</li>
+<li><b>ARP spoofing / cache poisoning</b>: the attacker tells the victim "the server's IP is at <i>my</i> MAC" and tells the server "the victim's IP is at <i>my</i> MAC". All traffic between them now flows through the attacker (<b>man in the middle</b>), who forwards it so nobody notices and reads e.g. Telnet passwords in Wireshark, <b>even on a switched LAN</b>.</li>
+</ul>
+<pre>arpspoof 192.168.1.10 192.168.1.100   # tell .10 that .100 is at the attacker's MAC
+arpspoof 192.168.1.100 192.168.1.10   # and the reverse direction → full MITM</pre>
+<ul>
+<li><b>Defences</b>: static ARP entries (unmanageable at scale), IDS (intrusion detection) tools that spot conflicting replies, MAC filtering on the switch, and encryption (SSH/TLS) so the sniffed traffic is useless.</li>
+<li><b>Telnet</b> (RFC 854, port 23): remote login with <b>no encryption</b>, so passwords travel in clear text.</li>
+</ul>
+<div class="lab" id="lab-arp">
+  <div class="lab-title">ARP poisoning simulator (one switched LAN)</div>
+  <p class="small muted">Victim 192.168.1.10 talks to the server 192.168.1.100. The attacker is 192.168.1.66. Press the steps in order, or experiment.</p>
+  <div class="controls">
+    <button class="btn secondary" data-a="resolve">1. Victim ARPs for the server (normal)</button>
+    <button class="btn bad" data-a="poisonV">2. Attacker: spoofed reply to victim</button>
+    <button class="btn bad" data-a="poisonS">3. Attacker: spoofed reply to server</button>
+    <button class="btn" data-a="telnet">4. Victim types Telnet password</button>
+    <button class="btn secondary" data-a="static">Toggle static ARP on victim</button>
+    <button class="btn secondary" data-a="reset">Reset</button>
+  </div>
+  <div class="cols-2">
+    <div><b class="small">ARP caches</b><div class="output small" id="a-cache"></div></div>
+    <div><b class="small">What happened</b><div class="output small" id="a-log" style="max-height:220px;overflow-y:auto"></div></div>
+  </div>
+</div>
+<div class="callout exam"><span class="label">Exercise from the slides</span><b>"An attacker sends spoofed ARP replies from a remote network."</b> Not possible: ARP is a link-layer protocol and its frames are <b>not routed</b> beyond the local network. The attacker must be on the <b>same LAN</b> as the victim.</div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/layers.js"></script>
+</body>
+</html>

@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Summary sheet · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<style>
+.gloss { columns: 3 230px; column-gap: 18px; margin: 0; }
+.gloss > div { break-inside: avoid; padding: 3px 0; border-bottom: 1px solid var(--border); font-size: .88rem; }
+.gloss dt { display: inline; font-weight: 700; color: var(--heading); margin-right: .4em; }
+.gloss dd { display: inline; margin: 0; color: var(--text); }
+@media print { .lead, .no-print { display: none !important; } @page { size: A4; margin: 9mm; } }
+</style>
+</head>
+<body data-page="cheatsheet">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>Summary sheet</h1>
+<p class="lead">The cross-topic tables from the exam cheat sheet: every attack with its root cause and defence, where encryption sits, the numbers to remember, the key "why" answers and a glossary of short forms.</p>
+<p class="no-print"><a class="btn" href="assets/pdf/cheatsheet.pdf" download="50.020 cheat sheet A4.pdf">Download the 4-page A4 exam cheat sheet (PDF)</a> <button class="btn secondary" onclick="window.print()">Print this page</button></p>
+<div class="callout tip no-print"><p><b>The PDF</b> covers L1–L18 and the three guest lectures on 2 A4 sheets printed on both sides (the exam allows 2 A4 cheat sheets). Print at 100% ("Actual size"), double-sided, flipping on the long edge. Check it against your own notes before relying on it.</p></div>
+
+<h2>Attacks at a glance</h2>
+<div class="table-wrap"><table><tr><th>Attack</th><th>Attacker needs</th><th>Root cause</th><th>Defence</th></tr>
+<tr><td>ARP spoofing</td><td>same LAN</td><td>ARP stateless, unauthenticated</td><td>static ARP, IDS, switch MAC filter, encryption</td></tr>
+<tr><td>MAC spoofing</td><td>same LAN</td><td>MAC set in software</td><td>port lock, no duplicate MAC</td></tr>
+<tr><td>Sniffing</td><td>LAN / on path (+ARP spoof on switch)</td><td>clear-text protocols</td><td>TLS/SSH/IPsec</td></tr>
+<tr><td>Smurf / amplification</td><td>anywhere, IP spoofing</td><td>no source auth, reply &gt; request</td><td>no directed broadcast, ingress filtering, scrubbing/CDN</td></tr>
+<tr><td>SYN flood</td><td>anywhere, spoofing</td><td>server stores state before client proven</td><td>SYN cookies</td></tr>
+<tr><td>RST / hijack (non-blind)</td><td>LAN / on path (sniff seq)</td><td>TCP header unauthenticated</td><td>IPsec (SSH/TLS stop hijack-injection, not RST)</td></tr>
+<tr><td>Blind hijack / seq inference</td><td>off-path (+ on-device malware)</td><td>guessable ISN / shared counters</td><td>random ISN, TLS, isolate counters</td></tr>
+<tr><td>Local DNS poisoning</td><td>LAN (sniff query)</td><td>DNS unauthenticated</td><td>DNSSEC, TLS</td></tr>
+<tr><td>Remote / Kaminsky</td><td>off-path, guess ID(+port)</td><td>16-bit ID, cacheable NS</td><td>port randomisation, DNSSEC, bailiwick</td></tr>
+<tr><td>CSRF</td><td>victim visits attacker page while logged in</td><td>cookies sent on cross-site req</td><td>secret token, SameSite, Referer</td></tr>
+<tr><td>XSS</td><td>input field on target</td><td>untrusted data run as code</td><td>filter, encode, CSP, HttpOnly cookie</td></tr>
+<tr><td>Rogue CA cert / MITM</td><td>CA compromise / compelled</td><td>any CA can sign any name</td><td>CT, Perspectives, pinning</td></tr>
+<tr><td>SSL strip</td><td>on path (MITM)</td><td>HTTP→HTTPS upgrade</td><td>HSTS (+preload)</td></tr>
+<tr><td>TLS downgrade</td><td>on path</td><td>unauthenticated negotiation</td><td>Finished MAC, SCSV, TLS 1.3</td></tr>
+<tr><td>BGP hijack</td><td>an AS</td><td>BGP trusts announcements</td><td>RPKI, BGPsec, SCION</td></tr>
+<tr><td>Tor correlation</td><td>sees entry + exit (AS, ISP)</td><td>low-latency keeps timing</td><td>padding, mixing (latency cost)</td></tr>
+<tr><td>Eclipse / Erebus</td><td>botnet / large AS</td><td>peer selection, routing</td><td>random eviction, feelers / route diversity</td></tr>
+<tr><td>WEP cracking</td><td>radio range</td><td>small IV, RC4, linear CRC</td><td>WPA2/WPA3</td></tr>
+<tr><td>KRACK / KNOB</td><td>radio range, MITM</td><td>unauthenticated handshake / negotiation</td><td>patched spec (WPA3, ≥7-byte key)</td></tr>
+<tr><td>IMSI catcher</td><td>fake base station</td><td>ID sent before auth</td><td>SUCI, mutual 5G-AKA</td></tr></table></div>
+
+<h2>Tunnels, anonymity tools and firewalls compared</h2>
+<div class="table-wrap"><table><tr><th></th><th>SSH tunnel</th><th>TLS VPN</th><th>IPsec VPN</th><th>Proxy / anonymizer</th><th>Tor</th></tr>
+<tr><td>Layer</td><td>TCP port forward / SOCKS</td><td>IP in TLS (TUN/TAP)</td><td>IP (kernel)</td><td>application</td><td>TCP streams via SOCKS</td></tr>
+<tr><td>Hides</td><td>forwarded TCP data</td><td>whole inner IP pkt</td><td>payload (+inner hdr in tunnel)</td><td>client IP from server</td><td>who↔whom (3 hops)</td></tr>
+<tr><td>Trust</td><td>SSH server</td><td>VPN server</td><td>gateways</td><td>single proxy (sees all)</td><td>no single relay</td></tr>
+<tr><td>Weak spot</td><td>per-port config</td><td>enumerable/blockable</td><td>NAT, config</td><td>timing correlation</td><td>entry+exit correlation, exit sniffing</td></tr></table></div>
+<div class="table-wrap"><table><tr><th>Firewall type</th><th>+</th><th>−</th></tr>
+<tr><td>Packet filter</td><td>fast, simple, kernel</td><td>no context: spoofed ACKs / fragments pass; can't see payload</td></tr>
+<tr><td>Stateful</td><td>only replies to open connections; tracks UDP/ICMP too</td><td>state table can be exhausted (DoS)</td></tr>
+<tr><td>Application proxy</td><td>content-aware (URLs, commands), hides internals</td><td>slow, per-protocol, clients must route via proxy; evaded by tunnels/VPN</td></tr></table></div>
+
+<h2>Where encryption sits</h2>
+<div class="table-wrap"><table><tr><th>Layer</th><th>Mechanism</th><th>Protects</th><th>Still visible</th></tr>
+<tr><td>Link</td><td>WEP / WPA2 / WPA3</td><td>frames on radio, to the AP only</td><td>everything after AP</td></tr>
+<tr><td>Network</td><td>IPsec (AH/ESP), IP-tunnel VPN</td><td>TCP header + data (tunnel: inner IP header too)</td><td>outer IP header (gateways)</td></tr>
+<tr><td>Transport+</td><td>TLS, SSH, DoT/DoH</td><td>application data</td><td>IP + TCP headers (→ RST works), SNI, sizes/timing</td></tr>
+<tr><td>Application</td><td>PGP, DNSSEC (signatures only)</td><td>message (DNSSEC: integrity, <b>no</b> confidentiality)</td><td>all headers</td></tr>
+<tr><td>Anonymity</td><td>Tor, mixes</td><td>who talks to whom</td><td>Tor usage itself, timing</td></tr></table></div>
+
+<h2>Numbers and facts to remember</h2>
+<div class="table-wrap"><table><tr><th>Item</th><th>Value</th><th>Item</th><th>Value</th></tr>
+<tr><td>MAC address</td><td>48 bit (OUI 24)</td><td>IPv4 / IPv6</td><td>32 / 128 bit</td></tr>
+<tr><td>Port, DNS ID, UDP src port</td><td>16 bit each</td><td>TCP seq / ack</td><td>32 bit</td></tr>
+<tr><td>Max IP packet</td><td>65,535 B</td><td>TTL max</td><td>255</td></tr>
+<tr><td>SYN cookie</td><td>5 time + 3 MSS + 24 MAC</td><td>Seq inference</td><td>~32 probes, &lt;1 s</td></tr>
+<tr><td>DNS root servers</td><td>13 (A–M)</td><td>TLD NS cache</td><td>~48 h</td></tr>
+<tr><td>Kaminsky guess space</td><td>2<sup>16</sup> → 2<sup>32</sup> with port</td><td>Naive 256 replies</td><td>1/256 chance</td></tr>
+<tr><td>WEP IV / key</td><td>24 / 40 or 104 bit</td><td>WPA IV / key</td><td>48 / 128 bit</td></tr>
+<tr><td>WEP IV repeat (birthday)</td><td>~5,000 pkts</td><td>KNOB key</td><td>1 byte → 256 tries (fix ≥7)</td></tr>
+<tr><td>Collision attack</td><td>2<sup>n/2</sup> (1.17×)</td><td>Preimage</td><td>2<sup>n−1</sup></td></tr>
+<tr><td>RSA / sym. key</td><td>2048 / ≥128 bit</td><td>SHA-1</td><td>160 bit, 2<sup>63</sup> (2017)</td></tr>
+<tr><td>Bitcoin conns</td><td>8 out / 117 in</td><td>Eclipse botnet</td><td>~3,000 IPs</td></tr>
+<tr><td>Erebus</td><td>5–6 weeks, 520 bit/s</td><td>BGP hijack BTC</td><td>&lt;100 prefixes → 47%</td></tr>
+<tr><td>Tor dir servers</td><td>9</td><td>CT MMD</td><td>~24 h</td></tr>
+<tr><td>ASN</td><td>16 bit (64512–65535 private)</td><td>HSTS max-age</td><td>63072000 s (2 y)</td></tr>
+<tr><td>Samy worm</td><td>1M users / 20 h (2005)</td><td>TLS 1.3</td><td>RFC 8446 (2018)</td></tr>
+<tr><td>DoT / DoH</td><td>RFC 7858 port 853 / RFC 8484 port 443</td><td>GTP hosts exposed</td><td>~749k, 162 countries</td></tr></table></div>
+<div class="table-wrap"><table><tr><th>DNS record</th><th>Meaning</th><th>DNS record</th><th>Meaning</th></tr>
+<tr><td>A / AAAA</td><td>name → IPv4 / IPv6</td><td>NS</td><td>nameserver of zone</td></tr>
+<tr><td>CNAME</td><td>alias</td><td>MX</td><td>mail server</td></tr>
+<tr><td>PTR</td><td>IP → name (reverse)</td><td>SOA</td><td>zone authority info</td></tr></table></div>
+
+<h2>Key “why / how” one-liners</h2>
+<ul>
+<li><b>Why ECB is insecure</b>: deterministic per block → equal plaintext blocks visible (no semantic security).</li>
+<li><b>Why reuse of stream-cipher IV is fatal</b>: same keystream → c1⊕c2 = p1⊕p2; known p1 reveals p2 (WEP).</li>
+<li><b>Why encryption ≠ integrity</b>: CTR/stream bit flips pass straight to plaintext; need MAC/AEAD.</li>
+<li><b>Why Encrypt-then-MAC</b>: receiver rejects forged ciphertext before decrypting → no padding oracle.</li>
+<li><b>Why plain DH is not enough</b>: unauthenticated → MITM runs two DH exchanges; fix: sign (STS, TLS certs).</li>
+<li><b>Why signatures need collision-resistant hashes</b>: sign H(m); a collision m' reuses the signature.</li>
+<li><b>Why ARP spoofing is LAN-only</b>: ARP frames are not routed past the local link.</li>
+<li><b>Why a switch doesn't stop sniffing</b>: ARP poisoning (or MAC flooding) redirects frames to the attacker.</li>
+<li><b>Why IP-address authentication fails</b>: source IP unauthenticated; spoofing is trivial (rlogin).</li>
+<li><b>Why spoofing alone can't hijack TCP</b>: also need the correct sequence/ack numbers (sniff or guess).</li>
+<li><b>Why SYN cookies work</b>: no state until the 3rd packet; only a host that really received SYN+ACK can echo cookie+1.</li>
+<li><b>Why SSH doesn't stop RST</b>: SSH encrypts above TCP, header is clear; IPsec would.</li>
+<li><b>Why random ISNs still leak</b>: global OS counters (DelayedACKLost) give in/out-of-window feedback.</li>
+<li><b>Why remote DNS poisoning was hard / Kaminsky easy</b>: a real answer gets cached for TTL; Kaminsky asks fresh random names, poisons the NS via Authority section.</li>
+<li><b>Why DNSSEC isn't confidential</b>: it only signs; use DoT/DoH for privacy.</li>
+<li><b>Why SOP doesn't stop CSRF</b>: SOP blocks <i>reading</i> responses, not <i>sending</i> requests with cookies.</li>
+<li><b>Why a secret token stops CSRF</b>: attacker page can't read the target page (SOP) so can't include the token.</li>
+<li><b>Why XSS beats CSRF tokens</b>: injected script runs in the site's origin and reads the token.</li>
+<li><b>Why stored XSS is worse than reflected</b>: no victim click needed; every viewer infected; can self-propagate.</li>
+<li><b>Why PKI is weak</b>: any of hundreds of CAs can sign any domain → weakest link; revocation slow.</li>
+<li><b>Why CT uses Merkle trees</b>: cheap inclusion &amp; consistency (append-only) proofs without downloading logs.</li>
+<li><b>Why OCSP stapling</b>: removes CA privacy leak and latency; server presents fresh signed status.</li>
+<li><b>Why HSTS needs preload</b>: first visit (before header seen) is still strippable.</li>
+<li><b>Why TLS 1.3 removed compression / RSA key transport / renegotiation</b>: CRIME, Bleichenbacher/no PFS, renegotiation splicing.</li>
+<li><b>Why a stateful firewall beats a packet filter</b>: knows whether a packet belongs to an established connection.</li>
+<li><b>Why tunnels evade firewalls</b>: firewall sees only allowed outer protocol (SSH/TLS) + encrypted inner traffic.</li>
+<li><b>Why BGP hijacks work</b>: no origin/path authentication; more-specific prefix wins; RPKI only checks origin.</li>
+<li><b>Why BGPsec helps little partially deployed</b>: must accept unsigned routes from legacy ASes → downgrade.</li>
+<li><b>Why encryption doesn't give anonymity</b>: IP headers still show who talks to whom.</li>
+<li><b>Why one honest mix suffices</b>: it alone breaks input↔output linkage for the cascade.</li>
+<li><b>Why Tor is vulnerable to correlation</b>: low latency preserves timing/volume patterns at entry and exit.</li>
+<li><b>Why Erebus is stealthier than BGP hijack</b>: no route announcement; only spoofs shadow IPs on paths it already sits on.</li>
+<li><b>Why WEP's CRC fails</b>: linear, keyless → attacker flips bits and fixes CRC without the key.</li>
+<li><b>Why WPA2 etc. aren't end-to-end</b>: protect only client↔AP; use TLS/VPN beyond.</li>
+<li><b>Why parrot circumvention fails</b>: imperfect imitation of protocol behaviour is detectable.</li>
+<li><b>Why port knocking is replayable</b>: a sniffed knock sequence works again; make it time-dependent.</li>
+<li><b>Why amplification is hard to stop</b>: spoof prevention must be universal; amplifiers belong to third parties.</li>
+<li><b>Why anycast helps DNS under DDoS</b>: attack traffic is split across many sites, each near its sources.</li>
+<li><b>Why DoH worries ISPs/governments</b>: looks like normal HTTPS → local filtering/monitoring lost; few global resolvers see all.</li>
+<li><b>Why a VPN beats an SSH tunnel</b>: tunnels all IP traffic incl. headers, not one TCP port.</li>
+<li><b>Why Eclipse fixes work</b>: test-before-evict keeps reachable honest peers; random eviction removes freshness bias.</li>
+<li><b>Why KNOB needs no secret</b>: key-size negotiation is unauthenticated; 1-byte key is brute-forced in real time.</li>
+<li><b>Why the network must know identity before 5G auth</b>: it must fetch the right key K → SUCI encrypts the identity.</li></ul>
+
+<h2>Glossary of short forms</h2>
+<p class="no-print"><input type="search" id="gloss-filter" placeholder="Filter, e.g. CSRF or tunnel" style="max-width:320px"></p>
+<dl class="gloss" id="gloss">
+  <div><dt>AD</dt><dd>autonomous domain (SCION)</dd></div>
+  <div><dt>AE/AEAD</dt><dd>authenticated encryption (with associated data)</dd></div>
+  <div><dt>AES</dt><dd>Advanced Encryption Standard</dd></div>
+  <div><dt>AH</dt><dd>Authentication Header</dd></div>
+  <div><dt>AKA</dt><dd>Authentication and Key Agreement</dd></div>
+  <div><dt>AP</dt><dd>access point</dd></div>
+  <div><dt>ARP</dt><dd>Address Resolution Protocol</dd></div>
+  <div><dt>AS/ASN</dt><dd>Autonomous System (Number)</dd></div>
+  <div><dt>BGP</dt><dd>Border Gateway Protocol</dd></div>
+  <div><dt>BPF</dt><dd>Berkeley Packet Filter</dd></div>
+  <div><dt>CA</dt><dd>Certificate Authority</dd></div>
+  <div><dt>CBC</dt><dd>Cipher Block Chaining</dd></div>
+  <div><dt>CCMP</dt><dd>Counter Mode CBC-MAC Protocol</dd></div>
+  <div><dt>CDN</dt><dd>Content Distribution Network</dd></div>
+  <div><dt>CORS</dt><dd>Cross-Origin Resource Sharing</dd></div>
+  <div><dt>CPS</dt><dd>cyber-physical system</dd></div>
+  <div><dt>CRC</dt><dd>cyclic redundancy check</dd></div>
+  <div><dt>CRL</dt><dd>Certificate Revocation List</dd></div>
+  <div><dt>CSP</dt><dd>Content Security Policy</dd></div>
+  <div><dt>CSRF</dt><dd>Cross-Site Request Forgery</dd></div>
+  <div><dt>CT</dt><dd>Certificate Transparency</dd></div>
+  <div><dt>CTR</dt><dd>counter mode</dd></div>
+  <div><dt>DDoS</dt><dd>distributed denial of service</dd></div>
+  <div><dt>DH</dt><dd>Diffie-Hellman</dd></div>
+  <div><dt>DHCP</dt><dd>Dynamic Host Configuration Protocol</dd></div>
+  <div><dt>DMZ</dt><dd>demilitarized zone</dd></div>
+  <div><dt>DNS(SEC)</dt><dd>Domain Name System (Security Extensions)</dd></div>
+  <div><dt>DoH/DoT</dt><dd>DNS over HTTPS / TLS</dd></div>
+  <div><dt>DoS</dt><dd>denial of service</dd></div>
+  <div><dt>DPI</dt><dd>deep packet inspection</dd></div>
+  <div><dt>DV/EV</dt><dd>Domain / Extended Validation</dd></div>
+  <div><dt>ECB</dt><dd>Electronic Code Book</dd></div>
+  <div><dt>ECH</dt><dd>Encrypted Client Hello</dd></div>
+  <div><dt>ESP</dt><dd>Encapsulating Security Payload</dd></div>
+  <div><dt>GTP</dt><dd>GPRS Tunnelling Protocol</dd></div>
+  <div><dt>HMAC</dt><dd>hash-based MAC</dd></div>
+  <div><dt>HSTS</dt><dd>HTTP Strict Transport Security</dd></div>
+  <div><dt>ICMP</dt><dd>Internet Control Message Protocol</dd></div>
+  <div><dt>IDS/IPS</dt><dd>intrusion detection / prevention system</dd></div>
+  <div><dt>IKE</dt><dd>Internet Key Exchange</dd></div>
+  <div><dt>IP</dt><dd>Internet Protocol</dd></div>
+  <div><dt>ISN</dt><dd>initial sequence number</dd></div>
+  <div><dt>ISP</dt><dd>Internet service provider</dd></div>
+  <div><dt>IV</dt><dd>initialization vector</dd></div>
+  <div><dt>LAN</dt><dd>local area network</dd></div>
+  <div><dt>LKM</dt><dd>loadable kernel module</dd></div>
+  <div><dt>MAC</dt><dd>media access control (address) <i>or</i> message authentication code (crypto)</dd></div>
+  <div><dt>MIC</dt><dd>message integrity code</dd></div>
+  <div><dt>MITM</dt><dd>man-in-the-middle</dd></div>
+  <div><dt>MMD</dt><dd>maximum merge delay</dd></div>
+  <div><dt>MOAS</dt><dd>multiple origin AS</dd></div>
+  <div><dt>MSS</dt><dd>maximum segment size</dd></div>
+  <div><dt>NAT</dt><dd>Network Address Translation</dd></div>
+  <div><dt>NIC</dt><dd>network interface card</dd></div>
+  <div><dt>NS</dt><dd>nameserver</dd></div>
+  <div><dt>NTP</dt><dd>Network Time Protocol</dd></div>
+  <div><dt>OCSP</dt><dd>Online Certificate Status Protocol</dd></div>
+  <div><dt>OT</dt><dd>operational technology</dd></div>
+  <div><dt>OUI</dt><dd>Organizationally Unique Identifier</dd></div>
+  <div><dt>P2P</dt><dd>peer-to-peer</dd></div>
+  <div><dt>PCB</dt><dd>path construction beacon</dd></div>
+  <div><dt>PFS</dt><dd>perfect forward secrecy (old session keys safe if long-term key leaks)</dd></div>
+  <div><dt>PKI</dt><dd>Public Key Infrastructure</dd></div>
+  <div><dt>PLC</dt><dd>programmable logic controller</dd></div>
+  <div><dt>PoW/PoS</dt><dd>proof of work / stake</dd></div>
+  <div><dt>PRG/PRP</dt><dd>pseudo-random generator / permutation</dd></div>
+  <div><dt>RC4</dt><dd>Rivest Cipher 4</dd></div>
+  <div><dt>RFC</dt><dd>Request for Comments</dd></div>
+  <div><dt>RPKI</dt><dd>Resource PKI</dd></div>
+  <div><dt>RR</dt><dd>resource record</dd></div>
+  <div><dt>RSA</dt><dd>Rivest-Shamir-Adleman</dd></div>
+  <div><dt>RST</dt><dd>reset flag</dd></div>
+  <div><dt>RTT</dt><dd>round-trip time</dd></div>
+  <div><dt>SA</dt><dd>Security Association</dd></div>
+  <div><dt>SBA</dt><dd>Service-Based Architecture</dd></div>
+  <div><dt>SCSV</dt><dd>signalling cipher suite value</dd></div>
+  <div><dt>SCT</dt><dd>signed certificate timestamp</dd></div>
+  <div><dt>SHA</dt><dd>Secure Hash Algorithm</dd></div>
+  <div><dt>SNI</dt><dd>Server Name Indication</dd></div>
+  <div><dt>SOCKS</dt><dd>socket-secure proxy protocol</dd></div>
+  <div><dt>SOC</dt><dd>security operations center</dd></div>
+  <div><dt>SOP</dt><dd>Same-Origin Policy</dd></div>
+  <div><dt>SPI</dt><dd>security parameter index</dd></div>
+  <div><dt>SSH</dt><dd>Secure Shell</dd></div>
+  <div><dt>SSID</dt><dd>service set identifier</dd></div>
+  <div><dt>SSL/TLS</dt><dd>Secure Sockets Layer / Transport Layer Security</dd></div>
+  <div><dt>STH</dt><dd>signed tree head</dd></div>
+  <div><dt>STS</dt><dd>Station-to-Station</dd></div>
+  <div><dt>SUCI/SUPI</dt><dd>subscription concealed / permanent identifier</dd></div>
+  <div><dt>TCB</dt><dd>trusted computing base <i>or</i> transmission control block (TCP)</dd></div>
+  <div><dt>TCP</dt><dd>Transmission Control Protocol</dd></div>
+  <div><dt>TKIP</dt><dd>Temporal Key Integrity Protocol</dd></div>
+  <div><dt>TLD</dt><dd>top-level domain</dd></div>
+  <div><dt>TTL</dt><dd>time to live</dd></div>
+  <div><dt>TUN/TAP</dt><dd>virtual layer-3 / layer-2 interface</dd></div>
+  <div><dt>UDP</dt><dd>User Datagram Protocol</dd></div>
+  <div><dt>UE</dt><dd>user equipment</dd></div>
+  <div><dt>UPF</dt><dd>User Plane Function</dd></div>
+  <div><dt>VPN</dt><dd>Virtual Private Network</dd></div>
+  <div><dt>WEP</dt><dd>Wired Equivalent Privacy</dd></div>
+  <div><dt>WPA</dt><dd>Wi-Fi Protected Access</dd></div>
+  <div><dt>XSS</dt><dd>Cross-Site Scripting.</dd></div>
+</dl>
+<p class="muted no-print" id="gloss-none" hidden>No match.</p>
+<script>
+(function () {
+  var box = document.getElementById('gloss-filter'), rows = document.querySelectorAll('#gloss > div'), none = document.getElementById('gloss-none');
+  box.addEventListener('input', function () {
+    var q = box.value.trim().toLowerCase(), shown = 0;
+    rows.forEach(function (r) { var hit = !q || r.textContent.toLowerCase().indexOf(q) >= 0; r.hidden = !hit; if (hit) shown++; });
+    none.hidden = shown > 0;
+  });
+})();
+</script>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+</body>
+</html>

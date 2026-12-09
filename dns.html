@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS &amp; DNS attacks · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="dns">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>DNS &amp; DNS attacks</h1>
+<p class="lead">L7 DNS security · L8 DNS security and privacy</p>
+<div class="meta-row" data-progress></div>
+<div data-practice="dns"></div>
+
+<h2>How DNS works</h2>
+<ul>
+<li><b>DNS</b> (Domain Name System) maps names to IP addresses. It is a <b>bootstrapping protocol</b>: almost every connection starts with a DNS lookup, so whoever controls the answer controls where you connect.</li>
+<li><b>Domain tree</b>: root "." → <b>TLDs</b> (top-level domains): generic (.com, .net), sponsored (.edu, .gov, .mil), country code (.sg), infrastructure (.arpa), reserved (.test, .example, .localhost, .invalid) → second-level domains (example.com) → subdomains.</li>
+<li><b>Zone</b>: a contiguous part of the tree managed by one authority. A domain can be split into several zones (e.g. usa.example.com and nyc.usa.example.com). Every zone has at least one <b>authoritative nameserver</b> (a primary/master plus secondary/slave copies).</li>
+<li><b>13 root servers</b> (named A–M, each actually a farm of machines) know the nameservers of every TLD.</li>
+<li>On a host: <code>/etc/hosts</code> is checked first (static name → IP entries); <code>/etc/resolv.conf</code> gives the local DNS server's IP (usually set by DHCP, Dynamic Host Configuration Protocol).</li>
+<li>The <b>local DNS server</b> (resolver) does the work <b>iteratively</b>: ask a root server, which refers it to the TLD server, which refers it to the domain's authoritative server, which answers. Answers are <b>cached for their TTL</b> (time to live).</li>
+</ul>
+<div class="lab" id="lab-resolve">
+  <div class="lab-title">Iterative resolution and the cache</div>
+  <div class="controls">
+    <label>Name to look up<input type="text" id="r-name" value="www.example.com"></label>
+    <button class="btn" id="r-go">Resolve</button>
+    <button class="btn secondary" id="r-flush">Flush cache</button>
+  </div>
+  <div class="output small" id="r-out"></div>
+</div>
+
+<h3 class="toc-item">DNS message</h3>
+<div class="table-wrap"><table>
+<tr><th>Section</th><th>Contents</th></tr>
+<tr><td><b>Header</b> (12 bytes)</td><td>16-bit <b>transaction (query) ID</b> that the reply must echo, flags, and the number of records in each section</td></tr>
+<tr><td><b>Question</b></td><td>the name and type asked about</td></tr>
+<tr><td><b>Answer</b></td><td>resource records (RRs) that answer the question</td></tr>
+<tr><td><b>Authority</b></td><td>RRs that point to authoritative nameservers (NS records)</td></tr>
+<tr><td><b>Additional</b></td><td>extra helpful RRs, e.g. the IP addresses of those nameservers ("glue")</td></tr>
+</table></div>
+<div class="extra-block"><b>Extra</b> Common record types: <b>A</b> name → IPv4, <b>AAAA</b> name → IPv6, <b>NS</b> nameserver of a zone, <b>CNAME</b> alias, <b>MX</b> mail server, <b>PTR</b> IP → name (reverse lookup), <b>SOA</b> start of authority (zone information).</div>
+<p><b>DNS tunnelling</b>: hiding data in DNS queries and replies, which firewalls usually let through.</p>
+
+<h2>Denial of service against DNS</h2>
+<ul>
+<li><b>Root servers</b>: hard to take down (13 distributed farms), and resolvers cache TLD nameserver records for about 48 hours.</li>
+<li><b>TLD servers</b>: country-code TLDs are often weaker; taking one down takes a country offline.</li>
+<li><b>DNS providers</b>: UltraDNS 2009 (Amazon, Walmart unreachable for about an hour); <b>Dyn 2016</b> (the Mirai IoT botnet; CNN, BBC, PayPal down); DNSPod 2009 (an attack on Baofeng's domain; millions of Baofeng players then retried DNS faster and flooded China Telecom's resolvers in 20 provinces).</li>
+<li>Defences: over-provisioning and <b>anycast</b> (the same IP prefix announced via BGP from many locations; each query goes to the nearest site, so attack traffic is split).</li>
+</ul>
+
+<h2>DNS spoofing / cache poisoning</h2>
+<p>Goal: make the victim use a <b>fraudulent IP address</b> for a name. Where the attacker can act:</p>
+<div class="table-wrap"><table>
+<tr><th>Attacker position</th><th>Attack</th></tr>
+<tr><td>Has compromised the user's host (root)</td><td>Edit <code>/etc/resolv.conf</code> to use a malicious DNS server, or add entries to <code>/etc/hosts</code>.</td></tr>
+<tr><td><b>Local</b>: on the same LAN, can sniff</td><td>See the query, copy its ID and port, send a forged reply that arrives <b>before</b> the real one (or drop the real request).</td></tr>
+<tr><td><b>Remote</b>: off path, can't sniff</td><td>Guess the 16-bit ID (and, since 2008, the source port), flood forged replies.</td></tr>
+<tr><td>Runs a malicious DNS server</td><td>Put fake data in the Authority / Additional sections of its replies.</td></tr>
+</table></div>
+<p>A forged reply is accepted only if it matches: <b>source IP</b> = the nameserver that was asked, <b>destination IP</b> = the resolver, <b>destination port</b> = the query's source port, the <b>transaction ID</b>, and the <b>Question section</b>, and it must arrive <b>before</b> the genuine reply. Lab tools: Scapy or <code>netwox 105</code>.</p>
+<ul>
+<li><b>Naive remote attack</b>: trigger a query, send e.g. 256 forged replies with different IDs: success chance 256/65536 = 1/256 per try. A BIND bug sent many simultaneous queries for the same name, so the attacker's guesses could hit any of them (a birthday-style speed-up).</li>
+<li><b>The problem for the attacker</b>: once the genuine answer is cached, the resolver stops asking. The attacker must <b>wait until the TTL expires</b> before trying again.</li>
+</ul>
+
+<h2>The Kaminsky attack (2008)</h2>
+<ol class="steps">
+<li>Make the victim's resolver look up a <b>random name that does not exist</b>, e.g. <code>xyz123.example.com</code>. It is not cached, so the resolver must ask example.com's nameserver, <b>every time</b>.</li>
+<li>Flood forged replies guessing the ID. The Answer section doesn't matter. The <b>Authority section</b> says <code>example.com NS ns.attacker32.com</code> (plus the attacker's IP for it in Additional).</li>
+<li>If one guess wins, the resolver caches the attacker's server as the nameserver for the <b>whole domain</b>. If it loses, try another random name immediately: no cache wait, so unlimited attempts.</li>
+</ol>
+<p>A variant answers <code>xyz12.google.com</code> and adds a fake mapping for the authoritative server itself, which can get around the bailiwick rule.</p>
+<div class="callout tip"><span class="label">The fix</span>Since 2008 resolvers <b>randomise the UDP source port</b> (16 bits) as well as the ID (16 bits). The attacker must guess both: 2<sup>32</sup> combinations instead of 2<sup>16</sup>.</div>
+<div class="lab" id="lab-kam">
+  <div class="lab-title">Remote poisoning odds: naive vs Kaminsky vs port randomisation</div>
+  <div class="controls">
+    <label>Forged replies per attempt<input type="number" id="k-n" value="100"></label>
+    <label>Attempts per second (Kaminsky)<input type="number" id="k-rate" value="10"></label>
+    <label>Record TTL (s, naive attack waits this long)<input type="number" id="k-ttl" value="3600"></label>
+    <label class="inline"><input type="checkbox" id="k-port"> Source port randomised</label>
+  </div>
+  <div class="output" id="k-out"></div>
+</div>
+
+<h2>Malicious DNS servers &amp; the bailiwick rule</h2>
+<ul>
+<li>An attacker who owns <code>attacker32.com</code> runs its authoritative server, so queries for that domain reach him. Besides the answer he can stuff the <b>Authority</b> and <b>Additional</b> sections with records for other domains.</li>
+<li><b>Bailiwick rule</b> (BIND, 1993): a resolver <b>discards records outside the responding server's zone</b>. A reply from attacker32.com's server may say who serves attacker32.com, not who serves example.com.</li>
+<li>In the Authority section, an NS record for the server's own zone is allowed even if the named host is elsewhere (e.g. <code>attacker32.com NS ns.example.net</code>), but an out-of-zone IP for that host in Additional is <b>not trusted</b>: the resolver looks up <code>ns.example.net</code> itself.</li>
+</ul>
+<div class="lab" id="lab-bail">
+  <div class="lab-title">Forged reply checker (resolver's point of view)</div>
+  <p class="small muted">The resolver 10.0.2.53 sent a query from port <b>33333</b> with ID <b>0x1A2B</b> to example.com's nameserver 199.43.135.53 asking for <b>xyz123.example.com</b>. Edit the reply.</p>
+  <div class="controls">
+    <label>Reply src IP<input type="text" id="b-src" value="199.43.135.53"></label>
+    <label>Reply dst port<input type="number" id="b-port" value="33333"></label>
+    <label>Transaction ID (hex)<input type="text" id="b-id" value="1A2B"></label>
+    <label>Question name<input type="text" id="b-q" value="xyz123.example.com"></label>
+  </div>
+  <div class="controls">
+    <label>Authority: zone NS host<input type="text" id="b-auth" value="example.com NS ns.attacker32.com" style="width:280px"></label>
+    <label>Additional: host A IP<input type="text" id="b-add" value="ns.attacker32.com A 10.9.0.153" style="width:260px"></label>
+  </div>
+  <div class="output" id="b-out"></div>
+</div>
+
+<h2>Defences: DNSSEC and TLS</h2>
+<ul>
+<li><b>DNSSEC</b> (DNS Security Extensions): all answers from a protected zone are <b>digitally signed</b>. A <b>chain of trust</b> follows the zone hierarchy: each parent vouches for its child's key, up to the root's key (the trust anchor). Forged data fails the signature check, so DNSSEC defeats <b>both local and remote</b> cache poisoning. <span class="badge-extra">Extra</span> The record types are RRSIG (signature), DNSKEY (zone key) and DS (hash of the child's key, stored in the parent).</li>
+<li>Difficulty 1, <b>efficiency</b>: signing every response (public-key crypto) is too expensive, so records are <b>pre-signed</b>.</li>
+<li>Difficulty 2, <b>denial of existence</b>: "this name does not exist" must also be signed, but you can't pre-sign every non-existent name. So the zone signs <b>ranges</b> between existing names (NSEC), which lets anyone walk the ranges and list all names (<b>zone enumeration</b>). RFC 5155 (NSEC3) signs ranges of <b>hashes</b> of names instead.</li>
+<li>Deployment: root zone signed July 2010, .com March 2011, Comcast validating 2012. A 2013 study (Lian et al.): fewer than 3% of clients failed to load resources from domains with <b>broken</b> signatures, i.e. most resolvers did not validate.</li>
+<li>Why DNSSEC fails in practice: large responses trigger <b>TCP fallback</b>, which some networks filter; some users/browsers ignore invalid results (usability vs security).</li>
+<li><b>TLS</b> also defeats poisoning: after DNS gives an IP, the server must <b>prove</b> it owns a certificate for that name. A poisoned IP leads to a server that can't. DNSSEC's trust follows the DNS hierarchy; TLS's trust comes from PKI (certificate authorities).</li>
+</ul>
+
+<h2>DNS privacy</h2>
+<ul>
+<li>DNS queries are <b>unencrypted metadata</b>: they reveal every site you visit. They were used for mass surveillance (NSA programmes QuantumDNS, MoreCowBell). RFC 7626 describes the privacy problem. <b>DNSSEC adds no confidentiality</b>: it only signs.</li>
+<li><b>DoT</b> (DNS over TLS, RFC 7858, <b>port 853</b>); DNS over DTLS (over UDP, not used in practice); <b>DoH</b> (DNS over HTTPS, RFC 8484, <b>port 443</b>, queries as HTTPS GET/POST, indistinguishable from web traffic).</li>
+<li>Costs: extra latency (2–3 round trips for the TLS handshake; reuse sessions); <b>bootstrapping</b> (which resolver? browsers ship Google, Cloudflare, Quad9); <b>policy</b>: power moves from the local ISP to a few global companies, local filtering and monitoring (parental controls, enterprise security) stop working, and malware uses DoH for command and control.</li>
+</ul>
+<div class="callout exam"><span class="label">Sample question</span>(a) <b>The transaction (query) ID</b> in the DNS header is the random number the reply must include. (b) The attacker has to guess it; if he fails once, the genuine answer is <b>cached</b> and he must wait for it to expire before the next round. (c) Kaminsky queries a <b>different random subdomain</b> each time so caching doesn't matter, and puts the forged mapping in the <b>Authority</b> (and Additional) section rather than the Answer.</div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/dns.js"></script>
+</body>
+</html>

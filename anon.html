@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anonymity &amp; Tor · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="anon">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>Anonymous communication &amp; Tor</h1>
+<p class="lead">L16 Anonymous communication</p>
+<div class="meta-row" data-progress></div>
+<div data-practice="anon"></div>
+
+<h2>What anonymity means</h2>
+<ul>
+<li><b>Anonymity</b>: being unidentifiable within a set of subjects, the <b>anonymity set</b> (the bigger, the better). Equivalently, <b>unlinkability</b> of an action and an identity.</li>
+<li>Uses: private browsing, whistle-blowing and anonymous tips, digital cash, e-voting, censorship-resistant publishing.</li>
+<li><b>Encryption is not anonymity</b>: it hides the payload, but the IP headers still say who talks to whom (and sizes and timing leak more).</li>
+<li><b>Anonymizer</b> (a single proxy): the server sees the proxy, not you. But you must trust the proxy completely, and an observer who watches both sides of it can correlate message sizes and timing.</li>
+</ul>
+
+<h2>Chaum mixes</h2>
+<ul>
+<li><b>Chaum (1981)</b>: public keys as persistent pseudonyms; the <b>mix</b> is the building block of modern anonymity systems.</li>
+<li>A sends the mix {r<sub>1</sub>, {r<sub>0</sub>, M}<sub>pk(B)</sub>, B}<sub>pk(mix)</sub>. The mix decrypts its layer, <b>collects a batch</b> of messages, <b>reorders</b> them and forwards {r<sub>0</sub>, M}<sub>pk(B)</sub> to B.</li>
+<li>The adversary may know <b>all senders and all receivers</b> but can't link a sent message with a received one. The random values r stop an attacker from re-encrypting an output with pk(mix) and comparing it with the inputs.</li>
+<li><b>Anonymous return address</b>: M includes {K<sub>1</sub>, A}<sub>pk(mix)</sub> and a fresh public key K<sub>2</sub>. B replies with {K<sub>1</sub>, A}<sub>pk(mix)</sub>, {r<sub>2</sub>, M′}<sub>K<sub>2</sub></sub>; the mix recovers A and K<sub>1</sub> and forwards A, {{r<sub>2</sub>, M′}<sub>K<sub>2</sub></sub>}<sub>K<sub>1</sub></sub>. B never learns who A is (secrecy without authentication).</li>
+<li><b>Mix cascade / mixnet</b>: messages go through a sequence (or network) of mixes. Some may be malicious, but <b>a single honest mix guarantees anonymity</b>.</li>
+<li>Drawbacks: public-key operations at every mix are expensive, and batching causes <b>high latency</b>: fine for e-mail, not for web browsing.</li>
+</ul>
+
+<h2>Onion routing</h2>
+<ul>
+<li><b>Onion routing</b> (Reed, Syverson, Goldschlag 1997): the sender picks a random sequence of routers (it controls the path length); each router has a key pair; some may be malicious.</li>
+<li>The message is wrapped in layers, one per router: {R<sub>2</sub>, {R<sub>3</sub>, {R<sub>4</sub>, {B, {M}<sub>pk(B)</sub>}<sub>pk(R4)</sub>}<sub>pk(R3)</sub>}<sub>pk(R2)</sub>}<sub>pk(R1)</sub>. Each router peels one layer and learns <b>only the next hop</b>.</li>
+</ul>
+<div class="lab" id="lab-onion">
+  <div class="lab-title">Build and peel an onion</div>
+  <div class="controls">
+    <label>Number of relays<input type="number" id="on-n" value="3" min="1" max="5"></label>
+    <label>Message<input type="text" id="on-m" value="GET /index.html"></label>
+    <label class="inline"><input type="checkbox" id="on-tor" checked> Tor (per-hop symmetric keys k<sub>i</sub>)</label>
+    <label>Attacker controls<select id="on-bad"><option value="none">no relay</option><option value="first">the first relay (guard)</option><option value="last">the last relay (exit)</option><option value="both">first and last</option></select></label>
+  </div>
+  <div class="output small" id="on-out"></div>
+</div>
+
+<h2>Tor</h2>
+<ul>
+<li><b>Tor</b>: second-generation onion routing (Dingledine, Mathewson, Syverson), designed for <b>low-latency</b> anonymous Internet use. Running since October 2003 (about 2,000 relays in the slides' figures), free, with an easy client proxy.</li>
+<li><b>Circuit setup, one hop at a time</b>: the client runs Diffie-Hellman with the first onion router to get k<sub>1</sub>, then through it with the second to get k<sub>2</sub>, and so on. Authentication is <b>unilateral</b>: the client authenticates each router, routers don't learn who the client is.</li>
+<li>Afterwards the onion uses only <b>symmetric keys</b>: {R<sub>2</sub>, {R<sub>3</sub>, {B, M}<sub>k3</sub>}<sub>k2</sub>}<sub>k1</sub>. Cheap, so low latency.</li>
+<li>Features: many TCP streams share one circuit; applications connect through a <b>SOCKS proxy</b> interface; relays need no root privileges or kernel changes, which encourages volunteers (more relays = better anonymity for everyone).</li>
+<li><b>Directory servers</b>: first-generation onion routing flooded network status in-band (expensive, allowed partitioning attacks). Tor uses <b>nine directory servers</b> whose keys ship with the code. They list the active relays and their keys, and control who joins, to resist <b>Sybil attacks</b> (an attacker creating many relays). Downside: the directory servers themselves can be attacked.</li>
+</ul>
+<h3 class="toc-item">Hidden services</h3>
+<p>Tor gives <b>sender</b> anonymity; <b>hidden services</b> (.onion) also give <b>responder</b> anonymity:</p>
+<ol class="steps">
+<li>The hidden server (Bob, www.bob.onion) picks one or more relays as <b>introduction points</b> and builds circuits to them.</li>
+<li>Bob registers the service name and its introduction points with the <b>directory server</b>.</li>
+<li>Client Alice looks up the service, picks a relay as <b>rendezvous point</b>, and sends its address to Bob through an introduction point.</li>
+<li>Bob builds a circuit to the rendezvous point; Alice and Bob talk through it.</li>
+</ol>
+<p>The directory and introduction points never learn Bob's IP; the introduction and rendezvous points learn neither Alice's nor Bob's IP. Example: Silk Road (the first modern darknet market).</p>
+
+<h2>Attacks on Tor</h2>
+<ul>
+<li><b>Traffic correlation</b> (passive): watch the cells entering the network at the guard and leaving at the exit; matching timing and volume links client and server. Example: Alice in "Repressistan" posts to a blog also hosted there; the state ISP sees <b>both</b> the entry and the exit hop.</li>
+<li><b>Traffic confirmation</b> (active): mark a flow (e.g. with a timing pattern) and look for the mark elsewhere.</li>
+<li><b>Intersection attack</b>: Bob posts as "AnoniBob" at times T<sub>1</sub>, T<sub>2</sub>, T<sub>3</sub>. ISP logs show which Tor users were online each time; intersecting the sets shrinks the anonymity set quickly (50,000 Tor users a day, but how many were online at 5 AM?).</li>
+<li><b>RAPTOR</b> (USENIX Security 2015): an AS that lies on both the client→guard and exit→server paths can correlate; asymmetric routing and path changes increase the chance. An AS can also <b>hijack the guard's prefix</b> with BGP to put itself on the path.</li>
+<li><b>Malicious exit nodes</b>: exits don't know the client but see the destination, and with HTTP the content too (and some applications, like BitTorrent, leak the source). 2015 honeypot: logins to a fake Bitcoin wallet site without TLS through all 1,400 exits; <b>16 exit nodes</b> later tried those credentials.</li>
+<li><b>Operation Onymous</b> (FBI + Europol): shut down hundreds of hidden services including Silk Road 2.0; method not announced, possibly replicating CMU research.</li>
+<li>Defences: mixing, padding, traffic shaping, all at the cost of latency (the anonymity vs latency trade-off). Tor's explicit <b>non-goals</b>: side channels (timing, size), traffic analysis, protecting the directory, malicious relays, hiding that you use Tor, a lack of anonymity set.</li>
+</ul>
+<div class="lab" id="lab-inter">
+  <div class="lab-title">Intersection attack</div>
+  <p class="small muted">Users online (seen by the ISP) when each of AnoniBob's posts appeared. Edit the lists (comma-separated).</p>
+  <div class="controls" style="flex-direction:column;align-items:stretch">
+    <label>Online at T1<input type="text" id="it-1" value="alice, bob, carol, dave, erin, frank, grace, heidi"></label>
+    <label>Online at T2<input type="text" id="it-2" value="bob, carol, erin, ivan, judy, grace"></label>
+    <label>Online at T3<input type="text" id="it-3" value="bob, erin, mallory, peggy, grace"></label>
+    <label>Online at T4 (optional)<input type="text" id="it-4" value=""></label>
+  </div>
+  <div class="output" id="it-out"></div>
+</div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/anon.js"></script>
+</body>
+</html>

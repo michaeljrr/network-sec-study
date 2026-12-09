@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security mindset &amp; crypto · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="crypto">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>Security mindset &amp; crypto refresher</h1>
+<p class="lead">L1 Introduction · L2 Crypto refresher</p>
+<div class="meta-row" data-progress></div>
+<div data-practice="crypto"></div>
+
+<h2>Security mindset (L1)</h2>
+<ul>
+<li><b>Hacker hats</b>: white hat (benign, finds bugs to fix them), gray hat (in between), black hat (malicious).</li>
+<li><b>Disclosure options</b> once you find a bug: <b>full disclosure</b> (tell the public now), <b>no disclosure</b> (tell only the vendor), sell it on the black market, or <b>responsible disclosure</b>: tell the vendor, give a deadline (e.g. 90 days), then go public. Bug bounties (Google, Facebook) pay for reports.</li>
+<li><b>Why are there so many bugs?</b> Software is buggy, social engineering works, and there is money in exploits.</li>
+</ul>
+
+<h3 class="toc-item">Case study: Zoom (2019–2020)</h3>
+<ol class="steps">
+<li><b>Weak cryptography</b> in its meeting encryption.</li>
+<li>A <b>local web server</b> on <code>localhost:19421</code> joined meetings with no confirmation dialog. So <i>any</i> website (evil.com) could make your browser request <code>/launch?action=join&amp;confno=…</code> and drop you into a meeting with your camera on (CVE-2019-13450). Fixed after a 90-day responsible disclosure; Apple pushed an update that removed the server.</li>
+<li>Zoom turned off macOS's <b>hardened runtime</b> protection (<code>disable-library-validation</code>), so malware could load a fake <code>libssl</code> into Zoom and inherit Zoom's camera and microphone permission.</li>
+</ol>
+
+<h3 class="toc-item">Ken Thompson's Trojan and trust</h3>
+<ul>
+<li><b>Reflections on Trusting Trust</b> (Turing Award lecture, 1984): a malicious compiler inserts a backdoor when it compiles <code>login</code>, and re-inserts its own trojan code when it compiles the compiler. Compile once, then restore the clean source: reading the source finds nothing.</li>
+<li>Lesson: <b>you can't trust code you did not totally create yourself</b>. The same problem appears in firmware (BIOS/UEFI, ShadowHammer 2018), software updates (SolarWinds 2020, CrowdStrike 2024) and the supply chain.</li>
+<li><b>TCB (Trusted Computing Base)</b>: the minimal part of the system we <i>assume</i> is not compromised (hardware, TPM = Trusted Platform Module, TEE = Trusted Execution Environment, hypervisor, OS, crypto libraries). Security is built on top of it.</li>
+<li>When reading a security paper, first find the <b>threat (attacker) model</b>: the attacker's resources, knowledge and capabilities, and the <b>security / trust assumptions</b>.</li>
+</ul>
+
+<h2>Crypto primitives (L2)</h2>
+<div class="table-wrap"><table>
+<tr><th>Symmetric (one shared key)</th><th>Asymmetric (public key pk / secret key sk)</th><th>Unkeyed</th></tr>
+<tr><td>Block cipher = PRP (pseudo-random permutation) · stream cipher = PRG (pseudo-random generator) · MAC (message authentication code) · authenticated encryption</td><td>Public-key encryption · digital signature · Diffie-Hellman key agreement</td><td>One-way function · cryptographic hash function</td></tr>
+</table></div>
+
+<h2>Stream ciphers</h2>
+<ul>
+<li><b>One-time pad</b>: c<sub>i</sub> = k<sub>i</sub> ⊕ p<sub>i</sub>. Perfectly secret only if the key is truly random, as long as the message, and <b>never reused</b>.</li>
+<li>In practice a short key is stretched by a PRG: <code>c = p ⊕ PRG(k, IV)</code>, and the IV (initialization vector) is sent with c. Examples: RC4, AES in counter mode.</li>
+<li><b>Keystream reuse attack</b>: if two messages use the same (k, IV), then c<sub>1</sub> ⊕ c<sub>2</sub> = p<sub>1</sub> ⊕ p<sub>2</sub>, the key cancels out. Knowing (or guessing) p<sub>1</sub> reveals p<sub>2</sub>. This is exactly how WEP was broken (see <a href="wireless.html">Wireless</a>).</li>
+<li><b>Ciphertext modification</b>: flipping bit i of c flips bit i of p. Stream ciphers are <b>malleable</b>, so they need a separate integrity check.</li>
+</ul>
+<div class="lab" id="lab-xor">
+  <div class="lab-title">Keystream reuse: c1 ⊕ c2 = p1 ⊕ p2</div>
+  <p class="small muted">Both messages are encrypted with the same key and IV (a toy PRG). The attacker sees only c1 and c2, and knows p1.</p>
+  <div class="controls">
+    <label>p1 (known to the attacker)<input type="text" id="x-p1" value="ATTACK AT DAWN" style="width:200px"></label>
+    <label>p2 (secret)<input type="text" id="x-p2" value="RETREAT AT SIX" style="width:200px"></label>
+    <label>Key seed<input type="number" id="x-k" value="2024"></label>
+  </div>
+  <div class="output mono small" id="x-out"></div>
+</div>
+
+<h2>Block ciphers &amp; modes</h2>
+<p>Block ciphers: DES, RC5, <b>AES</b> (Advanced Encryption Standard = Rijndael by Daemen &amp; Rijmen, chosen by NIST in 2001; 128-bit block; 128/192/256-bit keys). Use keys of at least 128 bits. Messages are padded to a whole number of blocks (e.g. PKCS7).</p>
+<div class="table-wrap"><table>
+<tr><th>Mode</th><th>Encrypt</th><th>Properties</th></tr>
+<tr><td><b>ECB</b> (Electronic Code Book)</td><td>C<sub>j</sub> = E<sub>K</sub>(P<sub>j</sub>)</td><td>Parallel. <b>Same plaintext block → same ciphertext block</b>, so patterns leak (the famous penguin picture). Not semantically secure.</td></tr>
+<tr><td><b>CBC</b> (Cipher Block Chaining)</td><td>C<sub>j</sub> = E<sub>K</sub>(P<sub>j</sub> ⊕ C<sub>j−1</sub>), C<sub>0</sub> = IV<br>P<sub>j</sub> = D<sub>K</sub>(C<sub>j</sub>) ⊕ C<sub>j−1</sub></td><td>Semantically secure with a random IV. Encryption is sequential, decryption is parallel. Flipping a bit of the IV flips the same bit of P<sub>1</sub>.</td></tr>
+<tr><td><b>CTR</b> (Counter)</td><td>X<sub>j</sub> = IV + j − 1, C<sub>j</sub> = E<sub>K</sub>(X<sub>j</sub>) ⊕ P<sub>j</sub></td><td>Semantically secure, parallel both ways (a stream cipher built from a block cipher). Flipping a bit of C flips the same bit of P.</td></tr>
+<tr><td colspan="3">Also <b>CFB</b> (Cipher Feedback) and <b>OFB</b> (Output Feedback): other ways to use a block cipher as a stream cipher.</td></tr>
+</table></div>
+<p><b>Semantic security</b>: the attacker cannot guess any bit of the plaintext better than random guessing. A consequence: encrypting the same plaintext twice must give <b>different</b> ciphertexts (so encryption has to be randomised by an IV or nonce).</p>
+<div class="lab" id="lab-modes">
+  <div class="lab-title">Why ECB leaks: encrypt a picture block by block</div>
+  <p class="small muted">Each square is one plaintext block (two kinds of block: background and shape). The colour of each ciphertext square comes from a toy block cipher's output.</p>
+  <div class="controls">
+    <label>Mode<select id="m-mode"><option>ECB</option><option selected>CBC</option><option>CTR</option></select></label>
+    <label>Key<input type="number" id="m-key" value="7"></label>
+    <label>Picture<select id="m-pic"><option value="lock">Padlock</option><option value="x">Cross</option><option value="stripes">Stripes</option></select></label>
+  </div>
+  <div class="cols-2"><div><b class="small">Plaintext blocks</b><div id="m-plain"></div></div><div><b class="small">Ciphertext blocks</b><div id="m-cipher"></div></div></div>
+  <div class="output" id="m-out"></div>
+</div>
+<div class="callout exam"><span class="label">Remember</span><b>Encryption ≠ integrity.</b> CTR and CBC hide the content but an attacker can still flip bits in a predictable way. Integrity needs a MAC or authenticated encryption.</div>
+
+<h2>MACs &amp; authenticated encryption</h2>
+<ul>
+<li><b>MAC</b>(K, M) is a keyed checksum: A → B sends M and t = MAC(K<sub>AB</sub>, M). Without K nobody can produce a valid t for a new M.</li>
+<li><b>HMAC</b> (hash-based MAC): HMAC(K, M) = H((K ⊕ opad) ‖ H((K ⊕ ipad) ‖ M)), with ipad = 0x36 repeated and opad = 0x5C repeated.</li>
+<li><b>CBC-MAC</b>: run CBC with IV = 0 and keep only the last block as the tag. Secure only for <b>fixed-length</b> messages (variable lengths allow an extension forgery).</li>
+<li><b>Authenticated encryption (AE)</b> = semantic security + <b>ciphertext integrity</b> (the attacker cannot create a new ciphertext that decrypts correctly).</li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Construction</th><th>Used in</th><th>Verdict</th></tr>
+<tr><td>Encrypt-and-MAC: E(k<sub>E</sub>, m) ‖ MAC(k<sub>I</sub>, m)</td><td>SSH</td><td>The tag is computed on the plaintext, so the same m gives the same tag: <b>not semantically secure</b> in general.</td></tr>
+<tr><td>MAC-then-Encrypt: E(k<sub>E</sub>, m ‖ MAC(k<sub>I</sub>, m))</td><td>SSL / TLS up to 1.2</td><td>Receiver must decrypt before checking, which enables <b>padding-oracle</b> attacks (Lucky 13, POODLE).</td></tr>
+<tr><td>Encrypt-then-MAC: c = E(k<sub>E</sub>, m), t = MAC(k<sub>I</sub>, c)</td><td>IPsec</td><td><b>Recommended</b>: forged ciphertexts are rejected before decryption.</td></tr>
+</table></div>
+
+<h2>Public-key crypto</h2>
+<ul>
+<li><b>Public-key encryption</b>: anyone encrypts with pk, only the holder of sk decrypts.</li>
+<li><b>Digital signature</b>: σ = Sign<sub>sk</sub>(m), anyone verifies with pk. Gives <b>public verifiability</b> and <b>non-repudiation</b> (the signer can't deny signing). A MAC can't give non-repudiation because both sides share the key.</li>
+<li>Both assume you received the <b>right</b> public key. Otherwise a man in the middle substitutes his own, hence the need for <a href="pki.html">PKI</a>.</li>
+<li><b>Certificate</b> = identity + public key + validity period + the CA's (Certificate Authority's) signature (+ serial number, algorithms). The CA can revoke it via a CRL (Certificate Revocation List).</li>
+</ul>
+
+<h3 class="toc-item">Diffie-Hellman</h3>
+<div class="formula">Public: prime p, generator g. Alice picks a, Bob picks b.<br>A → B: g<sup>a</sup> mod p · B → A: g<sup>b</sup> mod p · shared key = (g<sup>b</sup>)<sup>a</sup> = (g<sup>a</sup>)<sup>b</sup> = g<sup>ab</sup> mod p</div>
+<p>Secure against an <b>eavesdropper</b> (computing g<sup>ab</sup> from g<sup>a</sup> and g<sup>b</sup> needs a discrete logarithm). But it is <b>unauthenticated</b>: Mallory in the middle runs one exchange with Alice and another with Bob. The fix is to sign the exchange (STS protocol in <a href="vpn.html">IPsec/IKE</a>, certificates in TLS).</p>
+<div class="lab" id="lab-dh">
+  <div class="lab-title">Diffie-Hellman with and without a man in the middle</div>
+  <div class="controls">
+    <label>p (prime)<input type="number" id="d-p" value="23"></label>
+    <label>g<input type="number" id="d-g" value="5"></label>
+    <label>Alice's a<input type="number" id="d-a" value="6"></label>
+    <label>Bob's b<input type="number" id="d-b" value="15"></label>
+    <label>Mallory's m<input type="number" id="d-m" value="9"></label>
+    <label class="inline"><input type="checkbox" id="d-mitm"> Mallory in the middle</label>
+  </div>
+  <div class="output" id="d-out"></div>
+</div>
+
+<h3 class="toc-item">RSA</h3>
+<div class="formula">N = p·q · φ(N) = (p−1)(q−1) · choose e with gcd(e, φ) = 1 · d = e<sup>−1</sup> mod φ (extended Euclid)<br>
+Encrypt C = M<sup>e</sup> mod N · Decrypt M = C<sup>d</sup> mod N · Sign σ = M<sup>d</sup> mod N · Verify σ<sup>e</sup> mod N = M</div>
+<p>Rivest, Shamir, Adleman (1978). Security rests on the difficulty of <b>factoring</b> N. Slide example: p = 3, q = 11 → N = 33, φ = 20, e = 3, d = 7 (3·7 = 21 ≡ 1 mod 20).</p>
+<div class="lab" id="lab-rsa">
+  <div class="lab-title">Toy RSA calculator</div>
+  <div class="controls">
+    <label>p<input type="number" id="r-p" value="3"></label>
+    <label>q<input type="number" id="r-q" value="11"></label>
+    <label>e<input type="number" id="r-e" value="3"></label>
+    <label>Message M (&lt; N)<input type="number" id="r-m" value="4"></label>
+  </div>
+  <div class="output" id="r-out"></div>
+</div>
+<div class="table-wrap"><table>
+<tr><th></th><th>Symmetric</th><th>Asymmetric</th></tr>
+<tr><td>Keys</td><td>A shared secret per pair of users; about 86-bit keys enough for high security (2020)</td><td>Need an authentic public key; RSA 2048-bit</td></tr>
+<tr><td>Speed (1 GHz CPU)</td><td>~10<sup>6</sup> operations/s, hardware gives ~10× more</td><td>~100 signatures/s, ~1000 verifications/s; little hardware gain</td></tr>
+</table></div>
+
+<h2>Hash functions</h2>
+<p>H : {0,1}<sup>*</sup> → {0,1}<sup>n</sup>, fixed-length output, efficient to compute.</p>
+<div class="table-wrap"><table>
+<tr><th>Property</th><th>Infeasible to…</th><th>Generic (brute-force) cost</th></tr>
+<tr><td>Preimage resistance (one-way)</td><td>given y, find x with H(x) = y</td><td>~2<sup>n−1</sup></td></tr>
+<tr><td>Second-preimage (weak collision) resistance</td><td>given x, find x′ ≠ x with H(x′) = H(x)</td><td>~2<sup>n−1</sup></td></tr>
+<tr><td>Collision (strong collision) resistance</td><td>find any x ≠ x′ with H(x) = H(x′)</td><td><b>~2<sup>n/2</sup></b> (birthday attack)</td></tr>
+</table></div>
+<ul>
+<li><b>Birthday paradox</b>: with k random values out of N, a collision is 50% likely at k ≈ 1.17·√N and 90% likely at k ≈ 2.146·√N. People: 1.17·√365 ≈ 22.4. A 40-bit hash: 1.17·2<sup>20</sup> ≈ 1.23 million tries.</li>
+<li>Why it matters: we sign H(m), not m. If the attacker finds m′ with H(m′) = H(m), the signature on m is also valid for m′.</li>
+<li><b>SHA-1</b> (160-bit, so 80-bit collision strength): attacks in 2<sup>69</sup> (2005), 2<sup>61</sup> (2010), first real collision (SHAttered, two PDFs) in 2<sup>63</sup> (2017). To be retired by 2030.</li>
+</ul>
+<div class="lab" id="lab-bday">
+  <div class="lab-title">Birthday bound calculator</div>
+  <div class="controls">
+    <label>Output size n (bits)<input type="number" id="b-n" value="40" min="4" max="512"></label>
+    <label>Number of hashes k = 2^x, x =<input type="number" id="b-x" value="20" step="0.5"></label>
+  </div>
+  <div id="b-plot"></div>
+  <div class="output" id="b-out"></div>
+</div>
+<div class="callout exam"><span class="label">Sample question</span><b>Desired properties in encryption schemes for confidentiality?</b> <b>Semantic security</b> (and ciphertext integrity if you want authenticated encryption). Collision and preimage resistance are hash properties; non-repudiation comes from signatures.</div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/crypto.js"></script>
+</body>
+</html>

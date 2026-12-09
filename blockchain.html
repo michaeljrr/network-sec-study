@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blockchain network security · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="blockchain">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>Blockchain network security</h1>
+<p class="lead">L17 Blockchain security: partitioning attacks (Eclipse, BGP hijacking, Erebus)</p>
+<div class="meta-row" data-progress></div>
+<div data-practice="blockchain"></div>
+
+<h2>Blockchain basics</h2>
+<ul>
+<li>A <b>blockchain</b> is a linked list of blocks. Each block header contains the <b>hash of the previous block</b> and the <b>Merkle root</b> of its transactions, so changing any old transaction changes every later hash.</li>
+<li>Goals of a cryptocurrency: prove ownership, <b>prevent double spending</b>, no central authority, a public ledger.</li>
+<li><b>Miners</b> extend the chain (proof of work or proof of stake) and earn new coins plus fees. Everyone follows the <b>longest chain</b>.</li>
+<li>Layers: <b>transactions</b> → <b>consensus</b> → <b>peer-to-peer network</b> (gossip of blocks and transactions). Each layer relies on the one below, so a network attacker can break consensus and transactions.</li>
+<li>Network-related issues: delayed blocks cause forks; <b>selfish mining</b> (withholding blocks); transaction flooding (DoS); censorship; peer discovery (DNS seeds, DHTs); topology mapping; <b>partitioning</b>.</li>
+</ul>
+
+<h2>Why partition a network?</h2>
+<ul>
+<li><b>Double spending</b>: isolate a merchant. The merchant's side sees A→B: 10 coins and ships the goods; the rest of the network sees A→C: 10. After the partition heals, the longer chain wins and A→B is discarded.</li>
+<li><b>51% attack with less than 50%</b>: split the honest miners into partitions of, say, 30% and 30%. An attacker with only 40% outmines each partition, so its chain becomes the longest.</li>
+<li>Also: selfish mining, censoring transactions.</li>
+<li>Two strategies: make the victim connect <b>only to attacker-controlled peers</b> (Eclipse, Erebus), or <b>sit on all of its legitimate connections</b> (BGP hijacking).</li>
+</ul>
+<div class="lab" id="lab-part">
+  <div class="lab-title">Partition and outmine</div>
+  <div class="controls">
+    <label>Attacker's mining power (%)<input type="number" id="pt-a" value="40"></label>
+    <label>Number of equal honest partitions<input type="number" id="pt-k" value="2" min="1" max="10"></label>
+    <label>Blocks to confirm (N)<input type="number" id="pt-n" value="6"></label>
+  </div>
+  <div class="output" id="pt-out"></div>
+</div>
+
+<h2>How Bitcoin nodes find peers</h2>
+<ul>
+<li>A node keeps <b>8 outgoing</b> connections, chosen from its peer database (<b>addrman</b>), and accepts at most <b>117 incoming</b> (only full nodes with a public IP; about 8,000 such nodes).</li>
+<li>Bootstrapping via <b>DNS seeds</b> or hard-coded IPs. Peers exchange <b>ADDR</b> messages (up to 1,000 IPs each), solicited (reply to GETADDR) or unsolicited (relaying).</li>
+<li>addrman keeps each IP with a timestamp in two tables: <b>New</b> (IPs heard about in ADDR messages) and <b>Tried</b> (IPs it has actually peered with). An IP's /16 group picks 4 candidate buckets and the rest of the IP picks one; if the bucket is full, 4 random entries are examined and the <b>oldest</b> is evicted.</li>
+</ul>
+
+<h2>Eclipse attack (Heilman et al., USENIX Security 2015)</h2>
+<ul>
+<li><b>Threat model</b>: a botnet of about <b>3,000 IPs</b> (enough /16 diversity). Goal: all of the victim's connections go to bots. Assumes Bitcoin ≤ 0.9.3 and a victim with a public IP.</li>
+<li><b>Steps</b>: fill the <b>Tried</b> table (bots simply connect to the victim) → fill the <b>New</b> table (flood unsolicited ADDR messages) → wait for / cause a <b>restart</b> → occupy all <b>117 incoming</b> slots → the victim picks all 8 outgoing peers from tables full of attacker IPs.</li>
+<li><b>Vulnerabilities</b>: (1) <b>selection bias</b> towards fresher timestamps (the attacker keeps refreshing its IPs); (2) <b>try-try-again</b> (an attacker IP that evicts another attacker IP can be resent until it evicts an honest one); (3) <b>eviction bias</b> (recent timestamps are never the oldest, so never evicted).</li>
+<li><b>Countermeasures</b> (all now in Bitcoin Core): random eviction; <b>test before evict</b> (don't evict a reachable IP); <b>feeler connections</b> (periodically test a New IP and move it to Tried if reachable); tables 4× larger (64 → 256 buckets); no direct insertion into Tried (only IPs the node itself connected out to).</li>
+</ul>
+<div class="lab" id="lab-ecl">
+  <div class="lab-title">Chance that all 8 outgoing peers are the attacker's</div>
+  <div class="controls">
+    <label>Fraction f of addrman entries that are attacker IPs (%)<input type="number" id="ec-f" value="80"></label>
+    <label>Outgoing connections<input type="number" id="ec-n" value="8"></label>
+  </div>
+  <div id="ec-plot"></div>
+  <div class="output" id="ec-out"></div>
+</div>
+
+<h2>Bitcoin hijacking (Apostolaki et al., IEEE S&amp;P 2017)</h2>
+<ul>
+<li><b>Threat model</b>: a network attacker (an ISP/AS) that can launch <b>BGP hijacks</b> (not every AS can). Victims' IPs must be in hijackable prefixes (shorter than /24, so a more-specific /24 can be announced).</li>
+<li>Steps: the attacker hijacks the prefixes of the nodes on one side, so traffic from the other side flows through it, then <b>drops</b> all Bitcoin traffic between the sides → two partitions. Connections inside one AS or one mining pool can't be cut.</li>
+<li>Effectiveness: <b>93%</b> of Bitcoin nodes are in prefixes shorter than /24; hijacking <b>fewer than 100 prefixes</b> can isolate up to <b>47%</b> of mining power. Large ISPs can do it, but a hijack is visible in BGP and <b>quickly detected</b>.</li>
+</ul>
+
+<h2>Erebus attack (Tran et al., IEEE S&amp;P 2020)</h2>
+<ul>
+<li><b>Threat model</b>: a network attacker (an AS) that wants all of the victim's connections to go to IPs it controls. The victim runs the latest Bitcoin with all Eclipse countermeasures and has a public IP.</li>
+<li><b>Shadow IPs</b>: valid IPs whose route <b>from the victim</b> passes through the attacker's AS. The attacker can complete TCP connections on their behalf (it sees and answers the traffic), so it <i>virtually</i> controls them: <b>millions</b> of IPs, spread around the world, looking normal.</li>
+<li><b>Steps</b>: dominate the <b>New</b> table by advertising shadow IPs at a high rate (legitimate entries age out after 30 days unheard) → dominate <b>Tried</b> by waiting for the <b>trickle-down</b> (feeler connections move about one IP every 2 minutes; they succeed for shadow IPs because the attacker answers) → eventually all <b>8 outgoing</b> connections go to shadow IPs, after about <b>5–6 weeks</b> (40 days in the slides' run) of low-rate traffic (<b>520 bit/s</b>, 2 IPs/s).</li>
+<li><b>Who can</b>: all tier-1 networks (AT&amp;T, CenturyLink, NTT…) against any node; many large tier-2 networks (SingTel, China Telecom…) against most nodes; nation states that control their ISPs.</li>
+<li><b>Impact</b>: works against Bitcoin Core 0.18.1; no bug is exploited, only Internet routing, so complete mitigation is hard (only deterrence proposed). 34 of the top-100 cryptocurrencies are potentially vulnerable.</li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th></th><th>Eclipse</th><th>BGP hijacking</th><th>Erebus</th></tr>
+<tr><td>Attacker</td><td>botnet (~3,000 IPs)</td><td>an AS that can hijack prefixes</td><td>a large AS (tier-1/2) or nation state</td></tr>
+<tr><td>Strategy</td><td>victim connects only to bots</td><td>sit on and cut existing connections</td><td>victim connects only to shadow IPs</td></tr>
+<tr><td>Detectable?</td><td>yes</td><td>yes, quickly (BGP announcements are public)</td><td><b>no</b>: no announcement, normal-looking IPs</td></tr>
+<tr><td>Status</td><td>fixed in Bitcoin Core</td><td>works but noisy</td><td>works on new versions; weeks of patience</td></tr>
+</table></div>
+<div class="lab" id="lab-ereb">
+  <div class="lab-title">Erebus: how long to fill the Tried table?</div>
+  <div class="controls">
+    <label>Tried-table entries to win<input type="number" id="er-t" value="12000"></label>
+    <label>Trickle-down rate (IPs per 2 min)<input type="number" id="er-r" value="1"></label>
+    <label>Share of trickled IPs that are shadow IPs (%)<input type="number" id="er-s" value="85"></label>
+  </div>
+  <div class="output" id="er-out"></div>
+</div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/blockchain.js"></script>
+</body>
+</html>

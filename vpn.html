@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VPN, IPsec &amp; anti-censorship · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="vpn">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>VPN, IPsec &amp; anti-censorship</h1>
+<p class="lead">L15 VPN</p>
+<div class="meta-row" data-progress></div>
+<div data-practice="vpn"></div>
+
+<h2>Virtual private networks</h2>
+<ul>
+<li>A <b>VPN</b> (Virtual Private Network) builds a private network on top of the public Internet. Requirements: <b>user authentication</b>, <b>confidentiality</b> and <b>integrity</b> of the traffic.</li>
+<li>Compared with an SSH tunnel (one TCP port forwarded), a VPN is an <b>IP tunnel</b>: whole IP packets, headers included, are carried and protected, for every application.</li>
+<li>Two families: <b>TLS/SSL VPNs</b> (in user space, e.g. OpenVPN) and <b>IPsec VPNs</b> (in the kernel, at the IP layer).</li>
+</ul>
+
+<h2>TLS VPN with a TUN interface</h2>
+<ul>
+<li>A <b>virtual network interface</b> looks like a NIC to the OS, but packets written to it go to a user-space program instead of a wire. <b>TUN</b> works at layer 3 (IP packets); <b>TAP</b> works at layer 2 (Ethernet frames).</li>
+<li>Routing: if the private network behind the VPN server is 10.0.8.0/24, add a route sending that subnet to <code>tun0</code>; all other traffic uses the normal interface (or route everything through tun0).</li>
+<li>The tunnel itself is just a <b>TLS connection</b> between the VPN client and server programs. It is a tunnel because its payloads are <b>IP packets</b>.</li>
+<li><b>Send</b>: read an IP packet from the TUN interface → encrypt it (and add a MAC) → send it as the payload of the TLS connection. <b>Receive</b>: get a payload from the tunnel → decrypt and verify → write the original packet to the TUN interface, and the kernel delivers it as if it had arrived normally.</li>
+<li><b>Bypassing a firewall</b>: route Facebook-bound packets into tun0; the VPN server outside releases them to the Internet; replies come back to the VPN server and through the tunnel. The firewall sees only an encrypted TLS connection to the VPN server.</li>
+</ul>
+<div class="lab" id="lab-tun">
+  <div class="lab-title">Follow a packet through the TLS VPN</div>
+  <div class="controls">
+    <label>Destination<select id="tn-d"><option value="10.0.8.5">10.0.8.5 (private net behind the VPN)</option><option value="157.240.1.35">157.240.1.35 (Facebook, blocked by the firewall)</option><option value="8.8.8.8">8.8.8.8 (normal Internet)</option></select></label>
+    <label>Routing table<select id="tn-r"><option value="sub">10.0.8.0/24 → tun0, default → eth0</option><option value="all">default → tun0 (full tunnel)</option></select></label>
+  </div>
+  <div class="output small" id="tn-out"></div>
+</div>
+
+<h2>IPsec</h2>
+<p>IPsec works at the <b>IP layer</b> and consists of three protocols:</p>
+<ul>
+<li><b>IKE</b> (Internet Key Exchange): mutual authentication and key establishment, using the <b>Station-to-Station</b> (authenticated Diffie-Hellman) protocol. It runs first and sets up the SAs.</li>
+<li><b>AH</b> (Authentication Header): <b>integrity</b> of the packet, <b>including the immutable parts of the IP header</b>. No encryption.</li>
+<li><b>ESP</b> (Encapsulating Security Payload): <b>confidentiality</b> and, optionally, integrity.</li>
+</ul>
+<p>Traffic is protected by AH, ESP, or both (ESP applied first, then AH).</p>
+<ul>
+<li>A <b>Security Association</b> (SA) holds the parameters both ends use: ESP key and cipher, AH key and MAC algorithm, the SA's lifetime, and a <b>sequence number</b> against replay. An SA is identified by the <b>SPI</b> (Security Parameter Index), the destination IP address and the protocol (AH or ESP).</li>
+</ul>
+<h3 class="toc-item">Station-to-Station protocol</h3>
+<div class="formula">T<sub>1</sub> = g<sup>a</sup> mod p (Alice), T<sub>2</sub> = g<sup>b</sup> mod p (Bob); both compute k from the Diffie-Hellman exchange<br>
+A → B: T<sub>1</sub><br>
+B → A: T<sub>2</sub>, cert<sub>B</sub>, E(k, sig<sub>B</sub>(T<sub>2</sub>, T<sub>1</sub>))<br>
+A → B: cert<sub>A</sub>, E(k, sig<sub>A</sub>(T<sub>1</sub>, T<sub>2</sub>))</div>
+<p>Each side <b>signs both DH values</b> with its long-term key (proved by its certificate) and encrypts the signature with the new key k. A man in the middle can't produce the signatures over his own substituted values, which fixes plain DH's weakness (see <a href="crypto.html">Crypto</a>).</p>
+
+<h3 class="toc-item">Transport and tunnel mode</h3>
+<ul>
+<li><b>Transport mode</b>: protects the upper layers (transport header and payload). The original IP header stays in front. Used host to host.</li>
+<li><b>Tunnel mode</b>: protects the <b>entire original IP packet</b>, which is wrapped behind a new IP header (source and destination = the two VPN gateways). Used gateway to gateway: PCs behind server A reach PCs behind server B over the Internet, and an observer sees only A ↔ B.</li>
+<li>The <b>AH</b> tag is computed over the TCP header, payload and the <b>immutable part of the IP header</b> (fields like TTL and checksum change in transit, so they are excluded).</li>
+<li>With <b>ESP</b>, the encrypted part runs from the TCP header (tunnel mode: the inner IP header) to the ESP trailer; the optional ESP auth tag covers ESP header → ESP trailer.</li>
+</ul>
+<div class="lab" id="lab-ipsec">
+  <div class="lab-title">What does IPsec protect?</div>
+  <div class="controls">
+    <label>Mode<select id="ip-mode"><option value="transport">Transport</option><option value="tunnel">Tunnel</option></select></label>
+    <label>Protocol<select id="ip-proto"><option value="esp">ESP (with auth)</option><option value="espnoauth">ESP (no auth)</option><option value="ah">AH</option><option value="both">ESP then AH</option></select></label>
+  </div>
+  <div id="ip-pkt"></div>
+  <div class="output small" id="ip-out"></div>
+</div>
+
+<h2>Anti-censorship</h2>
+<ul>
+<li>Repressive regimes censor the Internet with <b>IP filtering</b>, <b>DNS monitoring</b> and <b>deep packet inspection</b> (DPI). Users inside the censored region want to reach blocked destinations (e.g. Tor nodes).</li>
+<li>Desired properties of a circumvention system: <b>unobservability</b> (the censor can't tell it's being used), <b>unblockability</b>, <b>plausible deniability</b>, <b>deployment feasibility</b>, <b>scalability</b>.</li>
+<li>Naive solutions fail: the censor can <b>enumerate</b> VPN servers, and even Tor <b>bridges</b> (relays not listed in the main directory).</li>
+<li><b>Parrot systems</b> imitate a popular protocol, so blocking them would cause collateral damage: <b>SkypeMorph</b> (looks like Skype), <b>StegoTorus</b> (chops Tor traffic and hides it in HTTP/Skype/Ventrilo-like streams), <b>CensorSpoofer</b> (all CCS'12).</li>
+<li>Why imitation fails: real protocols react to drops, reordering and delays in specific ways. A real Skype client sends more packets on its <b>TCP control channel</b> after a bandwidth change; SkypeMorph doesn't implement that channel. StegoTorus links slow down together when one connection drops packets. Lesson: <b>unobservability by imitation is very hard; partial imitation is worse than none</b> (and often easier to detect than traffic analysis on Tor).</li>
+<li><b>Run the real protocol instead</b>: <b>FreeWave</b> (NDSS'13) tunnels IP over a real VoIP call, encoding data as audio with a dial-up modem. Still observable: <b>Cover Your ACKs</b> (CCS'13): VoIP tolerates a few % packet loss but data transfer doesn't (<b>differential error tolerance</b>), and the packet-length distribution differs.</li>
+</ul>
+<div class="lab" id="lab-cens">
+  <div class="lab-title">Sort the circumvention tools</div>
+  <div id="cens-game"></div>
+</div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/labs/vpn.js"></script>
+</body>
+</html>
