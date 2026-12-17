@@ -21,6 +21,7 @@
     { id: 'extras', file: 'extras.html', title: 'Extra topics', short: 'Extras', lectures: 'Beyond slides' },
     { id: 'flashcards', file: 'flashcards.html', title: 'Flashcards', short: 'Flashcards' },
     { id: 'quiz', file: 'quiz.html', title: 'Question bank', short: 'Questions' },
+    { id: 'past', file: 'past.html', title: 'Past papers & quizzes', short: 'Past papers' },
     { id: 'cheatsheet', file: 'cheatsheet.html', title: 'Summary sheet', short: 'Summary sheet' },
   ];
   const TOPIC_IDS = PAGES.filter(p => p.lectures).map(p => p.id);
@@ -275,7 +276,7 @@
   const GROUPS = [
     { name: null, ids: ['home'] },
     { name: 'Topics', ids: PAGES.filter(p => p.lectures && p.id !== 'extras').map(p => p.id) },
-    { name: 'Practice', ids: ['quiz', 'flashcards', 'cheatsheet'] },
+    { name: 'Practice', ids: ['past', 'quiz', 'flashcards', 'cheatsheet'] },
     { name: 'Beyond the slides', ids: ['extras'] },
   ];
   const groupOf = id => (GROUPS.find(g => g.ids.includes(id)) || {}).name;

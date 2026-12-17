@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Past papers &amp; quizzes · Network Security</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<script>try{var t=JSON.parse(localStorage.getItem("nsec.theme"));if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<style>
+.pp-list { display: grid; gap: 16px; margin: 10px 0 26px; }
+.pp-list .q-card { box-shadow: var(--shadow); }
+.pp-fig { display: block; max-width: 100%; height: auto; margin: 12px 0 4px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.pp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 14px; }
+.pp-ans .row { margin: 0 0 8px; }
+.pp-ans .row:last-child { margin-bottom: 0; }
+.q-choice.picked { border-color: var(--accent); background: var(--accent-soft); }
+.q-choice.missed { border-style: dashed; border-color: var(--good); }
+.pp-src-note { color: var(--muted); font-size: .88rem; margin-top: -6px; }
+.pp-score { margin-left: auto; color: var(--muted); }
+.pp-card .q-choice > span:last-child, .pp-card .q-text, .pp-ans { overflow-wrap: anywhere; min-width: 0; }
+</style>
+</head>
+<body data-page="past">
+<main><div class="page-grid"><nav class="toc"></nav><article class="content">
+
+<h1>Past papers &amp; quizzes</h1>
+<p class="lead">Every question from the 2024 and 2025 finals, the five quizzes and the lab handouts, with the official answer and an explanation. These are kept separate from the generated <a href="quiz.html">question bank</a>.</p>
+<div class="callout"><span class="label">How the answers were taken</span>MCQ keys come from the answer PDFs (green text in the finals, ticks in the quiz reports). For written questions, <b>Official answer</b> is the solution as given; <b>Explanation</b> is ours. Lab-handout questions had no official answers. Where the key or the question text looked off, a note says so.</div>
+
+<div class="panel">
+  <div class="panel-head"><h4>Show</h4><span class="spacer"></span>
+    <button class="btn secondary" id="pp-all">All</button><button class="btn secondary" id="pp-none">None</button></div>
+  <div class="toggle-row" id="pp-src"></div>
+  <div class="controls" style="margin:0">
+    <label>Type<select id="pp-kind"><option value="">All types</option><option value="choice">Multiple choice</option><option value="open">Written</option></select></label>
+    <label class="switch" style="flex-direction:row;font-size:.86rem;color:var(--text);font-weight:400"><input type="checkbox" id="pp-reveal"> Show all answers</label>
+  </div>
+</div>
+
+<div id="pp-body"></div>
+
+</article></div></main>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/data/pastpapers.js"></script>
+<script src="assets/js/past.js"></script>
+</body>
+</html>
