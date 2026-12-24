@@ -331,6 +331,7 @@
       }
       grp.append(ul); scroll.append(grp);
     }
+    scroll.prepend(h('a', { class: 'nav-link hub-link', href: 'https://michaeljrr.github.io/study/' }, h('span', null, '← All study sites')));
     side.append(scroll);
     side.append(h('div', { class: 'side-foot', html: 'Final exam: <b>closed book</b>, on paper · 2 A4 cheat sheets' }));
 
